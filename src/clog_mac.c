@@ -42,6 +42,7 @@ int clog_init(const char *app_name, ClogLevel level)
     const char *fname;
     Str255 pname;
     int len;
+    FInfo info;
 
     if (app_name == NULL)
         return -1;
@@ -63,12 +64,19 @@ int clog_init(const char *app_name, ClogLevel level)
     pname[0] = (unsigned char)len;
     memcpy(&pname[1], fname, (size_t)len);
 
-    /* Create file (ignore error if exists).  Carbon dropped the classic
+    /* Create file, or check that an existing one is a text log: the default
+       name is the application's own, and truncating the application would
+       destroy its data fork (the code, on PowerPC).  Carbon dropped the classic
        Create/FSOpen (open-by-name); the HFS variants HCreate/HOpenDF take
        vRefNum + dirID (0/0 = default directory) and exist on classic too. */
 #if TARGET_API_MAC_CARBON
     err = HCreate(0, 0, pname, 'CLog', 'TEXT');
-    if (err != noErr && err != dupFNErr)
+    if (err == dupFNErr) {
+        err = HGetFInfo(0, 0, pname, &info);
+        if (err == noErr && info.fdType != 'TEXT')
+            return -1;
+    }
+    if (err != noErr)
         return -1;
 
     err = HOpenDF(0, 0, pname, fsRdWrPerm, &clog_state.ref_num);
@@ -76,7 +84,12 @@ int clog_init(const char *app_name, ClogLevel level)
         return -1;
 #else
     err = Create(pname, 0, 'CLog', 'TEXT');
-    if (err != noErr && err != dupFNErr)
+    if (err == dupFNErr) {
+        err = GetFInfo(pname, 0, &info);
+        if (err == noErr && info.fdType != 'TEXT')
+            return -1;
+    }
+    if (err != noErr)
         return -1;
 
     /* Open file */

@@ -11,20 +11,59 @@
 #include <Files.h>
 #include <Timer.h>
 
+/* The fake volume holds one file */
 static char g_file[4096];
-static long g_len;
+static long g_len, g_pos;
+static int g_exists;
+static OSType g_type;
 static int g_writes, g_flushes;
 static int failures;
 
 unsigned long TickCount(void) { return 60; }
 OSErr Create(const unsigned char *n, short v, long c, long t)
-{ (void)n; (void)v; (void)c; (void)t; return noErr; }
+{
+    (void)n; (void)v; (void)c;
+    if (g_exists) return dupFNErr;
+    g_exists = 1;
+    g_type = (OSType)t;
+    g_len = 0;
+    return noErr;
+}
 OSErr FSOpen(const unsigned char *n, short v, short *ref)
-{ (void)n; (void)v; *ref = 1; return noErr; }
+{
+    (void)n; (void)v;
+    if (!g_exists) return fnfErr;
+    *ref = 1;
+    g_pos = 0;
+    return noErr;
+}
+OSErr GetFInfo(const unsigned char *n, short v, FInfo *info)
+{
+    (void)n; (void)v;
+    if (!g_exists) return fnfErr;
+    info->fdType = g_type;
+    return noErr;
+}
+OSErr HCreate(short v, long d, const unsigned char *n, long c, long t)
+{ (void)d; return Create(n, v, c, t); }
+OSErr HOpenDF(short v, long d, const unsigned char *n, char p, short *ref)
+{ (void)d; (void)p; return FSOpen(n, v, ref); }
+OSErr HGetFInfo(short v, long d, const unsigned char *n, FInfo *info)
+{ (void)d; return GetFInfo(n, v, info); }
 OSErr FSClose(short ref) { (void)ref; return noErr; }
 OSErr SetFPos(short ref, short mode, long off)
-{ (void)ref; (void)mode; (void)off; return noErr; }
-OSErr SetEOF(short ref, long eof) { (void)ref; g_len = eof; return noErr; }
+{
+    (void)ref;
+    g_pos = (mode == fsFromLEOF) ? g_len + off : off;
+    return noErr;
+}
+OSErr SetEOF(short ref, long eof)
+{
+    (void)ref;
+    g_len = eof;
+    if (g_pos > g_len) g_pos = g_len;
+    return noErr;
+}
 OSErr FlushVol(const unsigned char *n, short v)
 { (void)n; (void)v; return noErr; }
 OSErr PBFlushFileSync(ParamBlockRec *pb)
@@ -33,9 +72,10 @@ OSErr FSWrite(short ref, long *count, const void *buf)
 {
     (void)ref;
     g_writes++;
-    if (g_len + *count < (long)sizeof(g_file)) {
-        memcpy(g_file + g_len, buf, (size_t)*count);
-        g_len += *count;
+    if (g_pos + *count < (long)sizeof(g_file)) {
+        memcpy(g_file + g_pos, buf, (size_t)*count);
+        g_pos += *count;
+        if (g_pos > g_len) g_len = g_pos;
     }
     return noErr;
 }
@@ -44,6 +84,44 @@ static void check(int ok, const char *name)
 {
     printf("%s: %s\n", ok ? "PASS" : "FAIL", name);
     if (!ok) failures++;
+}
+
+/* Put a file on the volume before clog gets there */
+static void existing_file(long type, const char *contents)
+{
+    g_exists = 1;
+    g_type = (OSType)type;
+    g_len = (long)strlen(contents);
+    memcpy(g_file, contents, (size_t)g_len);
+}
+
+static int file_is(const char *contents)
+{
+    return g_len == (long)strlen(contents) &&
+           memcmp(g_file, contents, (size_t)g_len) == 0;
+}
+
+/* The default log name is the app's own: never open a non-TEXT file */
+static void test_existing_files(void)
+{
+    existing_file('APPL', "CODE");
+    check(clog_init("MacTest", CLOG_LVL_WARN) == -1,
+          "init refuses an application");
+    clog_shutdown();
+    check(file_is("CODE"), "application left intact");
+
+    clog_set_append(1);
+    check(clog_init("MacTest", CLOG_LVL_WARN) == -1,
+          "init refuses an application in append mode");
+    CLOG_ERR("lost");
+    clog_shutdown();
+    check(file_is("CODE"), "nothing appended to the application");
+    clog_set_append(0);
+
+    existing_file('TEXT', "old log\r");
+    check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "old log reopened");
+    check(file_is(""), "old log truncated");
+    clog_shutdown();
 }
 
 int main(void)
@@ -71,5 +149,7 @@ int main(void)
     check(g_len == 384 && g_file[383] == '\r', "long line cut to the buffer");
 
     clog_shutdown();
+
+    test_existing_files();
     return failures ? 1 : 0;
 }

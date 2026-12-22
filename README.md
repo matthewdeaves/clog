@@ -110,6 +110,11 @@ clog_init("MyApp", CLOG_LVL_DBG);
 
 POSIX defaults to stderr. Classic Mac defaults to a text file named after the app.
 
+On Classic Mac, `clog_init` returns -1 rather than open an existing file whose
+type is not `TEXT`. If the application has the same name as the one passed to
+`clog_init` and sits in the default folder, choose another name with
+`clog_set_file`.
+
 ### Append mode
 
 ```c

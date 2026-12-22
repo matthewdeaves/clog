@@ -51,4 +51,12 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
     target_include_directories(test_clog_mac PRIVATE include tests/mac_stubs)
     target_compile_options(test_clog_mac PRIVATE -Wno-multichar)
     add_test(NAME test_clog_mac COMMAND test_clog_mac)
+
+    # The same tests over the Carbon calls (HCreate, HOpenDF, HGetFInfo)
+    add_executable(test_clog_carbon tests/test_clog_mac.c src/clog_mac.c)
+    target_include_directories(test_clog_carbon
+                               PRIVATE include tests/mac_stubs)
+    target_compile_definitions(test_clog_carbon PRIVATE TARGET_API_MAC_CARBON=1)
+    target_compile_options(test_clog_carbon PRIVATE -Wno-multichar)
+    add_test(NAME test_clog_carbon COMMAND test_clog_carbon)
 endif()
