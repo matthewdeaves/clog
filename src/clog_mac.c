@@ -161,6 +161,7 @@ void clog_write(ClogLevel level, const char *fmt, ...)
 {
     static char buf[CLOG_BUF_SIZE];
     static volatile int in_write = 0; /* reentrancy guard, not thread-safe */
+    unsigned long ticks;
     unsigned long ms;
     const char *lvl;
     int prefix_len;
@@ -178,8 +179,10 @@ void clog_write(ClogLevel level, const char *fmt, ...)
 
     in_write = 1;
 
-    /* TickCount is 1/60th second; convert to ms: ticks * 1000 / 60 */
-    ms = (TickCount() - clog_state.start_ticks) * 50UL / 3UL;
+    /* TickCount is 1/60th second; ms = ticks * 50 / 3, split so that the
+       multiplication cannot overflow */
+    ticks = TickCount() - clog_state.start_ticks;
+    ms = ticks / 3UL * 50UL + ticks % 3UL * 50UL / 3UL;
 
     lvl = clog_level_name(level);
 

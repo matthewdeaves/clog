@@ -5,6 +5,7 @@
 
 #include "clog.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -18,8 +19,9 @@ static int g_exists;
 static OSType g_type;
 static int g_writes, g_flushes;
 static int failures;
+static unsigned long g_ticks = 60;
 
-unsigned long TickCount(void) { return 60; }
+unsigned long TickCount(void) { return g_ticks; }
 OSErr Create(const unsigned char *n, short v, long c, long t)
 {
     (void)n; (void)v; (void)c;
@@ -124,6 +126,22 @@ static void test_existing_files(void)
     clog_shutdown();
 }
 
+/* ticks * 50 must not overflow (16.6 days, with the Mac's 32-bit long).
+   The host's long may be wider, so scale the case to it. */
+static void test_long_uptime(void)
+{
+    unsigned long k = ULONG_MAX / 150 + 1;   /* 3k ticks is 50k ms */
+    char want[64];
+
+    check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init for uptime");
+    g_ticks += 3 * k + 2;
+    CLOG_ERR("late");
+    g_file[g_len] = '\0';
+    sprintf(want, "[%lu][ERR] late\r", 50 * k + 33);
+    check(strcmp(g_file, want) == 0, "timestamp past the overflow point");
+    clog_shutdown();
+}
+
 int main(void)
 {
     char big[600];
@@ -151,5 +169,6 @@ int main(void)
     clog_shutdown();
 
     test_existing_files();
+    test_long_uptime();
     return failures ? 1 : 0;
 }
