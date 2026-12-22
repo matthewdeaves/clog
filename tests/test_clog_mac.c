@@ -126,6 +126,17 @@ static void test_existing_files(void)
     clog_shutdown();
 }
 
+static void test_append(void)
+{
+    existing_file('TEXT', "old log\r");
+    clog_set_append(1);
+    check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init in append mode");
+    CLOG_ERR("new");
+    clog_shutdown();
+    check(file_is("old log\r[0][ERR] new\r"), "append keeps the old log");
+    clog_set_append(0);
+}
+
 /* ticks * 50 must not overflow (16.6 days, with the Mac's 32-bit long).
    The host's long may be wider, so scale the case to it. */
 static void test_long_uptime(void)
@@ -169,6 +180,7 @@ int main(void)
     clog_shutdown();
 
     test_existing_files();
+    test_append();
     test_long_uptime();
     return failures ? 1 : 0;
 }
