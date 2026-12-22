@@ -69,10 +69,7 @@ void clog_write(ClogLevel level, const char *fmt, ...)
     static volatile int in_write = 0; /* reentrancy guard, not thread-safe */
     struct timeval now;
     unsigned long ms;
-    const char *lvl;
-    int prefix_len;
     int msg_len;
-    va_list ap;
 
     if (in_write)
         return;
@@ -95,31 +92,10 @@ void clog_write(ClogLevel level, const char *fmt, ...)
            + (unsigned long)usec_delta / 1000;
     }
 
-    lvl = clog_level_name(level);
-
-    prefix_len = snprintf(buf, CLOG_BUF_SIZE, "[%lu][%s] ", ms, lvl);
-    if (prefix_len < 0 || prefix_len >= CLOG_BUF_SIZE) {
+    CLOG_FORMAT_LINE(buf, CLOG_BUF_SIZE, ms, level, fmt, msg_len);
+    if (msg_len < 0) {
         in_write = 0;
         return;
-    }
-
-    va_start(ap, fmt);
-    {
-        int body_len;
-        int avail = CLOG_BUF_SIZE - prefix_len;
-        body_len = vsnprintf(buf + prefix_len, (size_t)avail, fmt, ap);
-        /* vsnprintf returns chars that would be written; cap to buffer */
-        if (body_len < 0) body_len = 0;
-        if (body_len >= avail) body_len = avail - 1;
-        msg_len = prefix_len + body_len;
-    }
-    va_end(ap);
-
-    buf[msg_len] = '\0';
-
-    /* Send to network sink before file write (survives crashes) */
-    if (clog_cfg.net_sink) {
-        clog_cfg.net_sink(buf, msg_len, clog_cfg.net_sink_data);
     }
 
     fprintf(clog_state.fp, "%s\n", buf);

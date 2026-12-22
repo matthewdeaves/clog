@@ -1,7 +1,7 @@
 /*
- * clog_common.h — private: settings, setters and level names shared by the
- * two backends.  It defines public functions, so include it from exactly one
- * of clog_posix.c or clog_mac.c.  A header rather than a .c file, so that
+ * clog_common.h — private: settings, setters, level names and line building
+ * shared by the two backends.  It defines public functions, so include it
+ * from exactly one of them.  A header rather than a .c file, so that
  * builds which compile one backend by name keep working.
  */
 
@@ -9,6 +9,9 @@
 #define CLOG_COMMON_H
 
 #include "clog.h"
+
+#include <stdarg.h>
+#include <stdio.h>
 
 static struct {
     ClogLevel         min_level;
@@ -65,5 +68,35 @@ const char *clog_level_name(ClogLevel level)
     default:            return "???";
     }
 }
+
+/* Build "[ms][LVL] message" in buf (size bytes), cut to fit, and hand it to
+ * the network sink (before the file write, so it survives a crash).  Sets
+ * msg_len, or -1 if not even the prefix fits.  Use in clog_write only: it
+ * reads the arguments after fmt.  A macro, not a function, so that an
+ * unoptimised 68000 build pays for no extra call or stack. */
+#define CLOG_FORMAT_LINE(buf, size, ms, level, fmt, msg_len)                \
+    do {                                                                    \
+        va_list ap;                                                         \
+        int body_len;                                                       \
+        int avail;                                                          \
+                                                                            \
+        msg_len = snprintf(buf, size, "[%lu][%s] ", ms,                     \
+                           clog_level_name(level));                         \
+        if (msg_len < 0 || msg_len >= (size)) {                             \
+            msg_len = -1;                                                   \
+            break;                                                          \
+        }                                                                   \
+        avail = (size) - msg_len;                                           \
+        va_start(ap, fmt);                                                  \
+        body_len = vsnprintf(buf + msg_len, (size_t)avail, fmt, ap);        \
+        va_end(ap);                                                         \
+        /* vsnprintf returns chars that would be written; cap to buffer */  \
+        if (body_len < 0) body_len = 0;                                     \
+        if (body_len >= avail) body_len = avail - 1;                        \
+        msg_len += body_len;                                                \
+        buf[msg_len] = '\0';                                                \
+        if (clog_cfg.net_sink)                                              \
+            clog_cfg.net_sink(buf, msg_len, clog_cfg.net_sink_data);        \
+    } while (0)
 
 #endif /* CLOG_COMMON_H */

@@ -45,7 +45,7 @@ application or library names in the sources.
 ## Architecture
 
 - `include/clog.h` — public API: 9 functions, 4 convenience macros, 3 flush mode constants, compile-time stripping via `CLOG_STRIP` / `CLOG_MIN_LEVEL`
-- `src/clog_common.h` — private: settings, setters and level names, included by the backend being built
+- `src/clog_common.h` — private: settings, setters, level names and line building, included by the backend being built
 - `src/clog_posix.c` — fprintf to stderr/file, gettimeofday() timestamps
 - `src/clog_mac.c` — File Manager (Create/FSOpen/FSWrite/FSClose), TickCount() timestamps
 - `tests/test_clog.c` — POSIX-only test suite, returns 0/1
