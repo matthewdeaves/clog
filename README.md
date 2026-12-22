@@ -64,7 +64,7 @@ Link against `libclog.a` and add `include/` to your include path.
 include(FetchContent)
 FetchContent_Declare(clog
     GIT_REPOSITORY https://github.com/matthewdeaves/clog.git
-    GIT_TAG        main
+    GIT_TAG        v1.5.0    # a release tag, not main
     GIT_SHALLOW    TRUE
 )
 set(CLOG_BUILD_TESTS OFF CACHE BOOL "" FORCE)
