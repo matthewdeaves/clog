@@ -84,4 +84,4 @@ Each build makes `libclog.a`.
 [FuseBots](https://github.com/matthewdeaves/FuseBots) and
 [csend](https://github.com/matthewdeaves/csend).
 
-MIT licence.
+[0BSD](LICENSE): use it for anything, no credit needed.
