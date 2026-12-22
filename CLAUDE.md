@@ -23,6 +23,16 @@ mkdir -p build-ppc && cd build-ppc
 cmake .. -DCMAKE_TOOLCHAIN_FILE=$RETRO68_TOOLCHAIN/powerpc-apple-macos/cmake/retroppc.toolchain.cmake && make
 ```
 
+## Separation
+
+clog writes log lines and knows nothing about who calls it: no networking, no
+application or library names in the sources.
+
+## Recent Changes
+
+- v1.5.0: `CLOG_MIN_LEVEL` CMake option for release builds; `clog_mac.c` calls
+  `va_end`; host test of the Mac backend (`tests/test_clog_mac.c`).
+
 ## Code Constraints
 
 - **C89/C90 strict** — no `//` comments, no mixed declarations, no VLAs

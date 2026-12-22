@@ -185,6 +185,7 @@ void clog_write(ClogLevel level, const char *fmt, ...)
         if (body_len >= avail) body_len = avail - 1;
         msg_len = prefix_len + body_len;
     }
+    va_end(ap);
     buf[msg_len] = '\0';
 
     /* Send to network sink before file write (survives crashes) */

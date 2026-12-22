@@ -86,6 +86,21 @@ Includes propagate automatically via `PUBLIC` target property.
 -DCLOG_MIN_LEVEL=2    # Keep only ERR and WRN
 ```
 
+### Release builds
+
+On a Classic Mac every line written is a synchronous File Manager call, so a
+game or other real-time program should ship with warnings and errors only,
+flushed to disk:
+
+```bash
+cmake ... -DCLOG_MIN_LEVEL=2   # applies to everything linking the clog target
+```
+
+```c
+clog_set_flush(CLOG_FLUSH_ERRORS);
+clog_init("MyApp", CLOG_LVL_WARN);
+```
+
 ### Custom output file
 
 ```c
@@ -153,7 +168,7 @@ Static allocation only, zero heap usage:
 - C89/C90 strict
 - No dynamic allocation
 - Not interrupt-safe (log from main loop only)
-- Under 600 lines total
+- Under 600 lines total (header and both implementations)
 
 ## Dependencies
 
