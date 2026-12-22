@@ -68,3 +68,9 @@ jobs:
           mkdir build-ppc && cd build-ppc
           cmake .. -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
           make
+
+      - name: Build for Carbon
+        run: |
+          mkdir build-carbon && cd build-carbon
+          cmake .. -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retrocarbon.toolchain.cmake
+          make
