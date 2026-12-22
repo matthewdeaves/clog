@@ -39,12 +39,13 @@ application or library names in the sources.
 - **`-pedantic` safe** — clog.h wraps variadic macros in `#pragma GCC diagnostic` suppression; consumers can use `-pedantic`
 - **No dynamic allocation** — static buffers only (256B POSIX, 384B Mac)
 - **POSIX impl** needs `#define _POSIX_C_SOURCE 200112L` before includes for vsnprintf
-- **Under 550 lines total** across clog.h + clog_posix.c + clog_mac.c
+- **Under 550 lines total** across clog.h + clog_common.h + clog_posix.c + clog_mac.c
 - **Not interrupt-safe** — never call from ASR/notifier/ISR
 
 ## Architecture
 
 - `include/clog.h` — public API: 9 functions, 4 convenience macros, 3 flush mode constants, compile-time stripping via `CLOG_STRIP` / `CLOG_MIN_LEVEL`
+- `src/clog_common.h` — private: settings, setters and level names, included by the backend being built
 - `src/clog_posix.c` — fprintf to stderr/file, gettimeofday() timestamps
 - `src/clog_mac.c` — File Manager (Create/FSOpen/FSWrite/FSClose), TickCount() timestamps
 - `tests/test_clog.c` — POSIX-only test suite, returns 0/1
