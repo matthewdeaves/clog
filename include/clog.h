@@ -6,7 +6,7 @@
  *   clog_mac.c    — Classic Mac File Manager output
  *
  * Usage:
- *   clog_init("MyApp", CLOG_INFO);
+ *   clog_init("MyApp", CLOG_LVL_INFO);
  *   CLOG_INFO("Connected to %s", peer_name);
  *   clog_shutdown();
  *

@@ -13,7 +13,7 @@ Classic Mac C projects need logging that works on System 6 through modern Linux.
 ```c
 #include "clog.h"
 
-clog_init("MyApp", CLOG_INFO);
+clog_init("MyApp", CLOG_LVL_INFO);
 
 CLOG_INFO("Connected to %s", peer_name);
 CLOG_ERR("Send failed: %d", err);

@@ -5,7 +5,7 @@ Minimal C89 logging library for Classic Macintosh and modern systems.
 ## API
 
 ```c
-clog_init("MyApp", CLOG_INFO);
+clog_init("MyApp", CLOG_LVL_INFO);
 CLOG_INFO("Connected to %s", peer_name);
 CLOG_ERR("Send failed: %d", err);
 clog_shutdown();
@@ -105,7 +105,7 @@ clog_init("MyApp", CLOG_LVL_WARN);
 
 ```c
 clog_set_file("debug.log");   /* Call before clog_init */
-clog_init("MyApp", CLOG_DEBUG);
+clog_init("MyApp", CLOG_LVL_DBG);
 ```
 
 POSIX defaults to stderr. Classic Mac defaults to a text file named after the app.
@@ -115,7 +115,7 @@ POSIX defaults to stderr. Classic Mac defaults to a text file named after the ap
 ```c
 clog_set_file("debug.log");
 clog_set_append(1);           /* Preserve existing file content */
-clog_init("MyApp", CLOG_DEBUG);
+clog_init("MyApp", CLOG_LVL_DBG);
 ```
 
 ### Flush mode
@@ -126,12 +126,12 @@ Control when log data is flushed to disk. Without flushing, data can be lost on 
 clog_set_flush(CLOG_FLUSH_ALL);     /* Flush every write to disk */
 clog_set_flush(CLOG_FLUSH_ERRORS);  /* Flush ERR and WARN only */
 clog_set_flush(CLOG_FLUSH_NONE);    /* No flush (default, fastest) */
-clog_init("MyApp", CLOG_DEBUG);
+clog_init("MyApp", CLOG_LVL_DBG);
 ```
 
 | Mode | Classic Mac | POSIX | Use case |
 |------|------------|-------|----------|
-| `CLOG_FLUSH_NONE` | No flush after `FSWrite` | `fflush` only (no `fsync`) | Maximum throughput |
+| `CLOG_FLUSH_NONE` | No flush after `FSWrite` | No `fflush` or `fsync` (stdio buffering) | Maximum throughput |
 | `CLOG_FLUSH_ALL` | `FlushFile` after every write | `fflush` + `fsync` | Crash debugging |
 | `CLOG_FLUSH_ERRORS` | `FlushFile` for ERR/WARN | `fflush` + `fsync` for ERR/WARN | Balance: important messages survive, debug stays fast |
 
