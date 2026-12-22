@@ -29,13 +29,46 @@ static struct {
     short             ref_num;
 } clog_state;
 
-int clog_init(const char *app_name, ClogLevel level)
+/* Create the file, or check that an existing one is a text log: the default
+   name is the application's own, and truncating the application would destroy
+   its data fork (the code, on PowerPC).  Then open it.  Carbon dropped the
+   classic open-by-name calls; the HFS variants take vRefNum + dirID (0/0 =
+   default directory). */
+static OSErr open_log(ConstStr255Param pname)
 {
     OSErr err;
+    FInfo info;
+
+#if TARGET_API_MAC_CARBON
+    err = HCreate(0, 0, pname, 'CLog', 'TEXT');
+    if (err == dupFNErr)
+        err = HGetFInfo(0, 0, pname, &info);
+    else
+        info.fdType = 'TEXT';
+#else
+    err = Create(pname, 0, 'CLog', 'TEXT');
+    if (err == dupFNErr)
+        err = GetFInfo(pname, 0, &info);
+    else
+        info.fdType = 'TEXT';
+#endif
+    if (err != noErr)
+        return err;
+    if (info.fdType != 'TEXT')
+        return dupFNErr;
+
+#if TARGET_API_MAC_CARBON
+    return HOpenDF(0, 0, pname, fsRdWrPerm, &clog_state.ref_num);
+#else
+    return FSOpen(pname, 0, &clog_state.ref_num);
+#endif
+}
+
+int clog_init(const char *app_name, ClogLevel level)
+{
     const char *fname;
     Str255 pname;
     int len;
-    FInfo info;
 
     if (app_name == NULL)
         return -1;
@@ -57,39 +90,8 @@ int clog_init(const char *app_name, ClogLevel level)
     pname[0] = (unsigned char)len;
     memcpy(&pname[1], fname, (size_t)len);
 
-    /* Create file, or check that an existing one is a text log: the default
-       name is the application's own, and truncating the application would
-       destroy its data fork (the code, on PowerPC).  Carbon dropped the classic
-       Create/FSOpen (open-by-name); the HFS variants HCreate/HOpenDF take
-       vRefNum + dirID (0/0 = default directory) and exist on classic too. */
-#if TARGET_API_MAC_CARBON
-    err = HCreate(0, 0, pname, 'CLog', 'TEXT');
-    if (err == dupFNErr) {
-        err = HGetFInfo(0, 0, pname, &info);
-        if (err == noErr && info.fdType != 'TEXT')
-            return -1;
-    }
-    if (err != noErr)
+    if (open_log(pname) != noErr)
         return -1;
-
-    err = HOpenDF(0, 0, pname, fsRdWrPerm, &clog_state.ref_num);
-    if (err != noErr)
-        return -1;
-#else
-    err = Create(pname, 0, 'CLog', 'TEXT');
-    if (err == dupFNErr) {
-        err = GetFInfo(pname, 0, &info);
-        if (err == noErr && info.fdType != 'TEXT')
-            return -1;
-    }
-    if (err != noErr)
-        return -1;
-
-    /* Open file */
-    err = FSOpen(pname, 0, &clog_state.ref_num);
-    if (err != noErr)
-        return -1;
-#endif
 
     if (clog_cfg.append) {
         /* Seek to end to preserve existing content */

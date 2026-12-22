@@ -7,6 +7,7 @@ typedef short OSErr;
 typedef unsigned long OSType;
 typedef struct { OSType fdType; } FInfo;
 typedef unsigned char Str255[256];
+typedef const unsigned char *ConstStr255Param;
 typedef struct {
     struct { short ioRefNum; } ioParam;
 } ParamBlockRec;

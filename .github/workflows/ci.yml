@@ -42,6 +42,11 @@ jobs:
             -I include \
             src/
 
+      - name: Complexity, duplicates and dead code
+        run: |
+          python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -q lizard==1.24.3
+          /tmp/venv/bin/python tools/code_health.py
+
   # Cross-compilation jobs: the code compiles for the Classic Mac targets
   build-68k:
     runs-on: ubuntu-latest
