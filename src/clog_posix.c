@@ -5,8 +5,11 @@
  * Timestamp: gettimeofday() delta from init
  */
 
-/* POSIX feature test for vsnprintf and gettimeofday */
+/* POSIX feature test for vsnprintf and gettimeofday.  Darwin declares both
+   anyway, and asking for POSIX there hides fsync. */
+#ifndef __APPLE__
 #define _POSIX_C_SOURCE 200112L
+#endif
 
 #include "clog.h"
 
