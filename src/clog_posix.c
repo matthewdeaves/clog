@@ -126,7 +126,7 @@ void clog_write(ClogLevel level, const char *fmt, ...)
 
     /* fflush pushes stdio buffers to the kernel; fsync forces kernel
      * buffers to disk.  Both are skipped in FLUSH_NONE mode for maximum
-     * throughput — stderr is line-buffered by default so it still appears
+     * throughput — stderr is unbuffered by default so it still appears
      * promptly.  FLUSH_ERRORS only flushes for ERR/WARN. */
     if (clog_cfg.flush_mode == CLOG_FLUSH_ALL ||
         (clog_cfg.flush_mode == CLOG_FLUSH_ERRORS &&
