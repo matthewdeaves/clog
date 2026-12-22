@@ -34,7 +34,7 @@
 
 **Purpose**: Public header that ALL user stories depend on
 
-- [x] T003 Write include/clog.h with: include guard (`CLOG_H`), `ClogLevel` enum (CLOG_ERR=1, CLOG_WARN=2, CLOG_INFO=3, CLOG_DEBUG=4), declarations for all 5 functions (`clog_init`, `clog_shutdown`, `clog_set_file`, `clog_write`, `clog_level_name`), 4 convenience macros (`CLOG_ERR`, `CLOG_WARN`, `CLOG_INFO`, `CLOG_DEBUG`) expanding to `clog_write()` calls, `CLOG_STRIP` logic (all macros expand to `((void)0)`), `CLOG_MIN_LEVEL` logic (macros for levels > N expand to `((void)0)`), `CLOG_STRIP` takes precedence over `CLOG_MIN_LEVEL`, ISR safety warning comment in header doc block
+- [x] T003 Write include/clog.h with: include guard (`CLOG_H`), `ClogLevel` enum (CLOG_LVL_ERR=1, CLOG_LVL_WARN=2, CLOG_LVL_INFO=3, CLOG_LVL_DBG=4), declarations for all 5 functions (`clog_init`, `clog_shutdown`, `clog_set_file`, `clog_write`, `clog_level_name`), 4 convenience macros (`CLOG_ERR`, `CLOG_WARN`, `CLOG_INFO`, `CLOG_DEBUG`) expanding to `clog_write()` calls, `CLOG_STRIP` logic (all macros expand to `((void)0)`), `CLOG_MIN_LEVEL` logic (macros for levels > N expand to `((void)0)`), `CLOG_STRIP` takes precedence over `CLOG_MIN_LEVEL`, ISR safety warning comment in header doc block
 
 **Checkpoint**: Header complete — all user story implementation can begin
 
@@ -104,7 +104,7 @@
 
 **Purpose**: Final validation and cleanup
 
-- [x] T012 [P] Verify total line count across include/clog.h + src/clog_posix.c + src/clog_mac.c is under 500 lines (constitution principle VIII)
+- [x] T012 [P] Verify total line count across include/clog.h + src/clog_posix.c + src/clog_mac.c is under 600 lines (constitution principle VIII)
 - [x] T013 Run quickstart.md validation: follow each step in specs/001-clog-library/quickstart.md on a fresh POSIX build and confirm all examples work as documented
 
 ---

@@ -57,7 +57,7 @@ Never stored beyond the write operation.
 | message | remaining | User format string expanded |
 | newline | 1-2 bytes | `\n` (POSIX) or `\r\n` (Mac) |
 
-**Buffer sizes**: 256 bytes (POSIX), 192 bytes (Mac).
+**Buffer sizes**: 256 bytes (POSIX), 384 bytes (Mac).
 Overflow is silently truncated.
 
 ## State Transitions

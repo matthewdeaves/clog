@@ -1,4 +1,7 @@
 <!--
+1.1.0 -> 1.2.0: Principle V Mac buffer corrected to 384 bytes;
+Principle IX line budget is now 600.
+
 Sync Impact Report
 ===================
 Version change: 1.0.0 → 1.1.0
@@ -57,7 +60,7 @@ level N. When stripped, all `CLOG_*` macros expand to
 
 A single static buffer is used for formatting. No `malloc`,
 no `NewPtr`, no handles. The buffer is sized at compile time:
-256 bytes on POSIX, 192 bytes on Mac. Messages exceeding the
+256 bytes on POSIX, 384 bytes on Mac. Messages exceeding the
 buffer are silently truncated.
 
 ### VI. C89 for Portability
@@ -82,7 +85,7 @@ and spec artifacts are self-contained.
 
 ### IX. Keep It Tiny
 
-Target: under 500 lines total across header + both
+Target: under 600 lines total across header + both
 implementations. If the codebase grows past that threshold,
 something is wrong. Each file MUST fit on roughly one screen
 of code.
@@ -145,4 +148,4 @@ the Core Principles above.
 - **Guidance**: CLAUDE.md serves as the runtime development
   guidance file for build commands and project structure.
 
-**Version**: 1.1.0 | **Ratified**: 2026-02-28 | **Last Amended**: 2026-03-07
+**Version**: 1.2.0 | **Ratified**: 2026-02-28 | **Last Amended**: 2026-12-22

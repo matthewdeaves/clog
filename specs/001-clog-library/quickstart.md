@@ -142,9 +142,9 @@ All targets produce `libclog.a`.
   ASR, or OT notifier. Set a flag, log from the main loop.
 - **Single-threaded**: No thread safety.
 - **Buffer limits**: Messages are truncated at 256 bytes
-  (POSIX) or 192 bytes (Mac).
+  (POSIX) or 384 bytes (Mac).
 - **One init per run**: Call `clog_init` once at startup and
   `clog_shutdown` once at exit.
-- **Memory footprint**: ~250 bytes static on Classic Mac (50B state
-  + 192B buffer), ~310 bytes on POSIX (50B state + 256B buffer).
+- **Memory footprint**: ~440 bytes static on Classic Mac (50B state
+  + 384B buffer), ~310 bytes on POSIX (50B state + 256B buffer).
   Zero heap allocation.

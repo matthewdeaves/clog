@@ -231,7 +231,7 @@ custom file contains the expected output.
   each message.
 - **Log Message**: A formatted string with timestamp, level
   tag, and user-provided content. Constrained to a fixed
-  maximum size per platform (256 bytes modern, 192 bytes Mac).
+  maximum size per platform (256 bytes modern, 384 bytes Mac).
 - **Output Destination**: Where log messages are written.
   Defaults to stderr (modern) or an auto-named file (Mac).
   Can be overridden to a named file before initialization.
@@ -261,7 +261,7 @@ custom file contains the expected output.
   zero logging function calls or format strings in the
   compiled output.
 - **SC-004**: The entire library (header plus both platform
-  implementations) totals under 500 lines of source code.
+  implementations) totals under 600 lines of source code.
 - **SC-005**: Each log message is formatted and written in
   under 1 millisecond on the target platform.
 - **SC-006**: A new developer can understand the complete

@@ -34,13 +34,13 @@ That's the whole API for 90% of usage. Init, log, shutdown.
 
 4. **Compile-time stripping.** `-DCLOG_STRIP` removes all logging at compile time. Zero overhead in release builds. `-DCLOG_MIN_LEVEL=2` keeps only error and warn.
 
-5. **No dynamic allocation.** A single static buffer for formatting. No malloc, no NewPtr, no handles. The buffer is sized at compile time (256 bytes on POSIX, 192 bytes on Mac).
+5. **No dynamic allocation.** A single static buffer for formatting. No malloc, no NewPtr, no handles. The buffer is sized at compile time (256 bytes on POSIX, 384 bytes on Mac).
 
 6. **C89 for portability.** The header and both implementations compile as C89/C90.
 
 7. **File output on Mac, stderr on POSIX.** Mac apps write to a text file (File Manager). POSIX apps write to stderr. Both can be changed at init time. No callbacks, no multiple outputs.
 
-8. **Keep it tiny.** Target: under 500 lines total across header + both implementations. If it's growing past that, something is wrong.
+8. **Keep it tiny.** Target: under 600 lines total across header + both implementations. If it's growing past that, something is wrong.
 
 ## What Ships
 

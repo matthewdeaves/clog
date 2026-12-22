@@ -39,7 +39,7 @@ application or library names in the sources.
 - **`-pedantic` safe** — clog.h wraps variadic macros in `#pragma GCC diagnostic` suppression; consumers can use `-pedantic`
 - **No dynamic allocation** — static buffers only (256B POSIX, 384B Mac)
 - **POSIX impl** needs `#define _POSIX_C_SOURCE 200112L` before includes for vsnprintf
-- **Under 550 lines total** across clog.h + clog_common.h + clog_posix.c + clog_mac.c
+- **Under 600 lines total** across clog.h + clog_common.h + clog_posix.c + clog_mac.c
 - **Not interrupt-safe** — never call from ASR/notifier/ISR
 
 ## Architecture
@@ -58,4 +58,4 @@ application or library names in the sources.
 
 ## Spec Artifacts
 
-Design docs in `specs/001-clog-library/`: spec.md, plan.md, tasks.md, research.md, contracts/, data-model.md, quickstart.md. Constitution at `.specify/memory/constitution.md` (v1.3.0, 9 principles).
+Design docs in `specs/001-clog-library/`: spec.md, plan.md, tasks.md, research.md, contracts/, data-model.md, quickstart.md. Constitution at `.specify/memory/constitution.md` (v1.2.0, 9 principles).

@@ -15,10 +15,10 @@ clog exposes its entire public API through a single header
 
 ```
 Enumeration with 4 values:
-  CLOG_ERR   = 1   (highest severity)
-  CLOG_WARN  = 2
-  CLOG_INFO  = 3
-  CLOG_DEBUG = 4   (lowest severity)
+  CLOG_LVL_ERR  = 1   (highest severity)
+  CLOG_LVL_WARN = 2
+  CLOG_LVL_INFO = 3
+  CLOG_LVL_DBG  = 4   (lowest severity)
 ```
 
 ## Functions
@@ -118,10 +118,10 @@ Side effects: None
 ### Convenience Logging Macros
 
 ```
-CLOG_ERR(fmt, ...)   → clog_write(CLOG_ERR, fmt, ...)
-CLOG_WARN(fmt, ...)  → clog_write(CLOG_WARN, fmt, ...)
-CLOG_INFO(fmt, ...)  → clog_write(CLOG_INFO, fmt, ...)
-CLOG_DEBUG(fmt, ...) → clog_write(CLOG_DEBUG, fmt, ...)
+CLOG_ERR(fmt, ...)   → clog_write(CLOG_LVL_ERR, fmt, ...)
+CLOG_WARN(fmt, ...)  → clog_write(CLOG_LVL_WARN, fmt, ...)
+CLOG_INFO(fmt, ...)  → clog_write(CLOG_LVL_INFO, fmt, ...)
+CLOG_DEBUG(fmt, ...) → clog_write(CLOG_LVL_DBG, fmt, ...)
 ```
 
 All macros follow the same pattern: expand to a `clog_write()`
@@ -148,8 +148,8 @@ defined, all logging is stripped).
 | Behavior | POSIX | Classic Mac |
 |----------|-------|-------------|
 | Default output | stderr | Text file named after app |
-| Line ending | `\n` | `\r\n` |
-| Buffer size | 256 bytes | 192 bytes |
+| Line ending | `\n` | `\r` |
+| Buffer size | 256 bytes | 384 bytes |
 | Timestamp source | gettimeofday() delta | TickCount() delta (ms) |
 | Flush strategy | Line buffered | Immediate (FSWrite per line) |
 | File creation | fopen() | Create + FSOpen |
