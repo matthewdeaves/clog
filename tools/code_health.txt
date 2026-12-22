@@ -1,0 +1,2 @@
+# Functions over the limits in tools/code_health.py: complexity, lines, parameters.
+# May shrink, not grow. Rewrite with --update.
