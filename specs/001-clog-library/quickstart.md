@@ -21,7 +21,7 @@ and desired minimum log level:
 
 ```c
 int main(void) {
-    if (clog_init("MyApp", CLOG_INFO) != 0) {
+    if (clog_init("MyApp", CLOG_LVL_INFO) != 0) {
         /* init failed — handle error */
         return 1;
     }
@@ -62,10 +62,10 @@ The level you pass to `clog_init` controls what gets output:
 
 | Level | What you see |
 |-------|-------------|
-| `CLOG_ERR` | Errors only |
-| `CLOG_WARN` | Errors + warnings |
-| `CLOG_INFO` | Errors + warnings + info (recommended) |
-| `CLOG_DEBUG` | Everything |
+| `CLOG_LVL_ERR` | Errors only |
+| `CLOG_LVL_WARN` | Errors + warnings |
+| `CLOG_LVL_INFO` | Errors + warnings + info (recommended) |
+| `CLOG_LVL_DBG` | Everything |
 
 ## 5. Redirect output to a file (optional)
 
@@ -74,7 +74,7 @@ to a file named after the app. To override:
 
 ```c
 clog_set_file("debug.log");  /* Must be called BEFORE init */
-clog_init("MyApp", CLOG_DEBUG);
+clog_init("MyApp", CLOG_LVL_DBG);
 ```
 
 Pass `NULL` to revert to the platform default:
@@ -88,7 +88,7 @@ To append to an existing log file instead of overwriting:
 ```c
 clog_set_file("debug.log");
 clog_set_append(1);
-clog_init("MyApp", CLOG_DEBUG);
+clog_init("MyApp", CLOG_LVL_DBG);
 ```
 
 ## 6. Strip logging for release builds
@@ -142,9 +142,9 @@ All targets produce `libclog.a`.
   ASR, or OT notifier. Set a flag, log from the main loop.
 - **Single-threaded**: No thread safety.
 - **Buffer limits**: Messages are truncated at 256 bytes
-  (POSIX) or 192 bytes (Mac).
+  (POSIX) or 384 bytes (Mac).
 - **One init per run**: Call `clog_init` once at startup and
   `clog_shutdown` once at exit.
-- **Memory footprint**: ~250 bytes static on Classic Mac (50B state
-  + 192B buffer), ~310 bytes on POSIX (50B state + 256B buffer).
+- **Memory footprint**: ~440 bytes static on Classic Mac (50B state
+  + 384B buffer), ~310 bytes on POSIX (50B state + 256B buffer).
   Zero heap allocation.

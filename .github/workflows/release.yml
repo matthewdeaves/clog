@@ -15,8 +15,8 @@ jobs:
       - name: Build
         run: mkdir build && cd build && cmake .. && make
       - name: Package
-        run: tar czf libclog-posix.tar.gz -C build libclog.a -C ../include clog.h
+        run: tar czf "libclog-posix-$GITHUB_REF_NAME.tar.gz" -C build libclog.a -C ../include clog.h -C .. LICENSE README.md
       - name: Create Release
         uses: softprops/action-gh-release@718ea10b132b3b2eba29c1007bb80653f286566b # v2
         with:
-          files: libclog-posix.tar.gz
+          files: libclog-posix-${{ github.ref_name }}.tar.gz

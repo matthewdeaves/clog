@@ -23,18 +23,29 @@ mkdir -p build-ppc && cd build-ppc
 cmake .. -DCMAKE_TOOLCHAIN_FILE=$RETRO68_TOOLCHAIN/powerpc-apple-macos/cmake/retroppc.toolchain.cmake && make
 ```
 
+## Separation
+
+clog writes log lines and knows nothing about who calls it: no networking, no
+application or library names in the sources.
+
+## Recent Changes
+
+- v1.5.0: `CLOG_MIN_LEVEL` CMake option for release builds; `clog_mac.c` calls
+  `va_end`; host test of the Mac backend (`tests/test_clog_mac.c`).
+
 ## Code Constraints
 
 - **C89/C90 strict** — no `//` comments, no mixed declarations, no VLAs
 - **`-pedantic` safe** — clog.h wraps variadic macros in `#pragma GCC diagnostic` suppression; consumers can use `-pedantic`
 - **No dynamic allocation** — static buffers only (256B POSIX, 384B Mac)
 - **POSIX impl** needs `#define _POSIX_C_SOURCE 200112L` before includes for vsnprintf
-- **Under 550 lines total** across clog.h + clog_posix.c + clog_mac.c
+- **Under 600 lines total** across clog.h + clog_common.h + clog_posix.c + clog_mac.c
 - **Not interrupt-safe** — never call from ASR/notifier/ISR
 
 ## Architecture
 
-- `include/clog.h` — public API: 8 functions, 4 convenience macros, 3 flush mode constants, compile-time stripping via `CLOG_STRIP` / `CLOG_MIN_LEVEL`
+- `include/clog.h` — public API: 9 functions, 4 convenience macros, 3 flush mode constants, compile-time stripping via `CLOG_STRIP` / `CLOG_MIN_LEVEL`
+- `src/clog_common.h` — private: settings, setters, level names and line building, included by the backend being built
 - `src/clog_posix.c` — fprintf to stderr/file, gettimeofday() timestamps
 - `src/clog_mac.c` — File Manager (Create/FSOpen/FSWrite/FSClose), TickCount() timestamps
 - `tests/test_clog.c` — POSIX-only test suite, returns 0/1
@@ -47,4 +58,4 @@ cmake .. -DCMAKE_TOOLCHAIN_FILE=$RETRO68_TOOLCHAIN/powerpc-apple-macos/cmake/ret
 
 ## Spec Artifacts
 
-Design docs in `specs/001-clog-library/`: spec.md, plan.md, tasks.md, research.md, contracts/, data-model.md, quickstart.md. Constitution at `.specify/memory/constitution.md` (v1.3.0, 9 principles).
+Design docs in `specs/001-clog-library/`: spec.md, plan.md, tasks.md, research.md, contracts/, data-model.md, quickstart.md. Constitution at `.specify/memory/constitution.md` (v1.2.0, 9 principles).

@@ -42,11 +42,9 @@ jobs:
             -I include \
             src/
 
-  # Cross-compilation jobs - may fail if container lacks MPW Interfaces
-  # These verify the code compiles for Classic Mac targets when headers are available
+  # Cross-compilation jobs: the code compiles for the Classic Mac targets
   build-68k:
     runs-on: ubuntu-latest
-    continue-on-error: true
     container:
       image: ghcr.io/matthewdeaves/retro68@sha256:11bc3005f2cd602ad311ab98d91e3999239648d89b1f6413810eafe93a2a145c
     steps:
@@ -60,7 +58,6 @@ jobs:
 
   build-ppc:
     runs-on: ubuntu-latest
-    continue-on-error: true
     container:
       image: ghcr.io/matthewdeaves/retro68@sha256:11bc3005f2cd602ad311ab98d91e3999239648d89b1f6413810eafe93a2a145c
     steps:
@@ -70,4 +67,10 @@ jobs:
         run: |
           mkdir build-ppc && cd build-ppc
           cmake .. -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+          make
+
+      - name: Build for Carbon
+        run: |
+          mkdir build-carbon && cd build-carbon
+          cmake .. -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retrocarbon.toolchain.cmake
           make

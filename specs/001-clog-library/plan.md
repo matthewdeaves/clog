@@ -25,7 +25,7 @@ CMake/CTest on POSIX
 Classic Mac PPC (Retro68)
 **Project Type**: Static library
 **Performance Goals**: <1ms per formatted log write
-**Constraints**: No dynamic allocation, <500 lines total across
+**Constraints**: No dynamic allocation, <600 lines total across
 all source files, C89 compatible, single-threaded only
 **Scale/Scope**: 6 functions, 4 macros, 3 source files (1 header +
 2 implementations), 1 test file, 1 CMake build file
@@ -40,11 +40,11 @@ all source files, C89 compatible, single-threaded only
 | II | Four Levels, No Categories | PASS | ERR, WRN, INF, DBG only |
 | III | ISR-Safe by Prevention | PASS | Documented in header; no runtime ISR checks |
 | IV | Compile-Time Stripping | PASS | `CLOG_STRIP` and `CLOG_MIN_LEVEL` macros |
-| V | No Dynamic Allocation | PASS | Static buffer only (256B POSIX, 192B Mac) |
+| V | No Dynamic Allocation | PASS | Static buffer only (256B POSIX, 384B Mac) |
 | VI | C89 for Portability | PASS | All code strict C89/C90 |
 | VII | File on Mac, stderr on POSIX | PASS | Platform-specific defaults with `clog_set_file` override |
 | VIII | Standalone Library | PASS | No consumer dependencies |
-| IX | Keep It Tiny | PASS | Target <500 lines total (est. ~450 after Phase 8) |
+| IX | Keep It Tiny | PASS | Target <600 lines total (currently 528) |
 
 **Gate result**: ALL PASS. No violations to justify.
 
