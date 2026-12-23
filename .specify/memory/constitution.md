@@ -1,4 +1,7 @@
 <!--
+1.2.0 -> 2.0.0: Principle VII and the exclusions now match what ships:
+one network sink callback and clog_set_level.
+
 1.1.0 -> 1.2.0: Principle V Mac buffer corrected to 384 bytes;
 Principle IX line budget is now 600.
 
@@ -73,8 +76,10 @@ C89/C90. This ensures compatibility from Retro68 (Classic Mac
 
 Mac apps write to a text file via File Manager. POSIX apps
 write to stderr. Both destinations can be overridden at init
-time via `clog_set_file`. No callbacks, no multiple
-simultaneous outputs.
+time via `clog_set_file`. One optional network sink
+(`clog_set_network_sink`) also receives each formatted line, so
+a log can leave a Mac that has no file sharing. clog does no
+networking itself. No other callbacks or outputs.
 
 ### VIII. Standalone Library, Zero Consumer Dependencies
 
@@ -107,11 +112,10 @@ added:
 
 - Thread safety (single-threaded design)
 - Category/tag filtering
-- Callback or hook system
+- Callbacks or hooks beyond the one network sink
 - Structured/binary/performance logging
 - Ring buffers or log rotation
-- Runtime level changes after init
-- Multiple simultaneous outputs
+- Outputs beyond the file (or stderr) and the network sink
 
 ## Definition of Done
 
@@ -148,4 +152,4 @@ the Core Principles above.
 - **Guidance**: CLAUDE.md serves as the runtime development
   guidance file for build commands and project structure.
 
-**Version**: 1.2.0 | **Ratified**: 2026-02-28 | **Last Amended**: 2026-12-22
+**Version**: 2.0.0 | **Ratified**: 2026-02-28 | **Last Amended**: 2026-12-23
