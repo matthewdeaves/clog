@@ -93,7 +93,7 @@ Static allocation only, zero heap usage:
 
 ## Building for Classic Mac
 
-You need [Retro68](https://github.com/matthewdeaves/Retro68). Each build makes
+You need [Retro68](https://github.com/autc04/Retro68). Each build makes
 `libclog.a`.
 
 ```bash
