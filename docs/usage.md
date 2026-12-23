@@ -90,3 +90,20 @@ Static allocation only, zero heap usage:
 |----------|-------------|---------------|-------|
 | POSIX | ~50 bytes | 256 bytes | ~310 bytes |
 | Classic Mac | ~50 bytes | 384 bytes | ~440 bytes |
+
+## Building for Classic Mac
+
+You need [Retro68](https://github.com/matthewdeaves/Retro68). Each build makes
+`libclog.a`.
+
+```bash
+# 68k (Retro68)
+mkdir -p build-68k && cd build-68k
+cmake .. -DCMAKE_TOOLCHAIN_FILE=~/Retro68-build/toolchain/m68k-apple-macos/cmake/retro68.toolchain.cmake
+make
+
+# PPC (Retro68)
+mkdir -p build-ppc && cd build-ppc
+cmake .. -DCMAKE_TOOLCHAIN_FILE=~/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+make
+```
