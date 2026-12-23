@@ -39,7 +39,7 @@ With CMake:
 include(FetchContent)
 FetchContent_Declare(clog
     GIT_REPOSITORY https://github.com/matthewdeaves/clog.git
-    GIT_TAG        v1.5.0
+    GIT_TAG        v1.5.1
     GIT_SHALLOW    TRUE
 )
 set(CLOG_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -52,25 +52,14 @@ Have a local copy? Use `add_subdirectory(path/to/clog)` in place of the
 
 ## Build it yourself
 
-You need a C compiler and CMake. Classic Mac builds also need
-[Retro68](https://github.com/matthewdeaves/Retro68).
+You need a C compiler and CMake. This builds `libclog.a` and runs the tests on
+Linux or macOS:
 
 ```bash
-# Linux or macOS, with tests
 mkdir -p build && cd build && cmake .. && make && ctest --output-on-failure
-
-# 68k (Retro68)
-mkdir -p build-68k && cd build-68k
-cmake .. -DCMAKE_TOOLCHAIN_FILE=~/Retro68-build/toolchain/m68k-apple-macos/cmake/retro68.toolchain.cmake
-make
-
-# PPC (Retro68)
-mkdir -p build-ppc && cd build-ppc
-cmake .. -DCMAKE_TOOLCHAIN_FILE=~/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
-make
 ```
 
-Each build makes `libclog.a`.
+For old Macs, see [building for Classic Mac](docs/usage.md#building-for-classic-mac).
 
 ## Good to know
 
