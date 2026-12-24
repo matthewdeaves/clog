@@ -19,6 +19,7 @@ static struct {
     const char       *custom_file;
     int               append;
     int               flush_mode;
+    int               lost;             /* lines the file did not take */
     ClogNetworkSink   net_sink;
     void             *net_sink_data;
 } clog_cfg;
@@ -37,6 +38,9 @@ static volatile int clog_in_write;
 
 /* Written to the file by clog_init in append mode, between runs */
 #define CLOG_RUN_MARK "--- new run: %.31s ---"
+
+/* Written before the next line once writing works again */
+#define CLOG_LOST_LINE "[%8lu][WRN] clog: lines lost: %d"
 
 int clog_set_append(int enable)
 {

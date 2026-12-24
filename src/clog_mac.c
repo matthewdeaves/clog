@@ -23,10 +23,13 @@
  * message.  Retro68's newlib provides vsnprintf for bounded writes. */
 #define CLOG_BUF_SIZE 384
 
+static char buf[CLOG_BUF_SIZE];
+
 static struct {
     char              app_name[32];
     unsigned long     start_ticks;
     short             ref_num;
+    int               torn;             /* a lost line was partly written */
 } clog_state;
 
 /* Create the file, or check that an existing one is a text log: truncating an
@@ -118,6 +121,8 @@ int clog_init(const char *app_name, ClogLevel level)
         }
     }
 
+    clog_cfg.lost = 0;
+    clog_state.torn = 0;
     clog_state.start_ticks = TickCount();
     clog_cfg.initialized = 1;
     return 0;
@@ -134,9 +139,26 @@ void clog_shutdown(void)
     clog_cfg.initialized = 0;
 }
 
+/* Say how many lines were lost.  It uses buf, so call it before the next
+   line is built. */
+static void report_lost(unsigned long ms)
+{
+    long len, count;
+
+    len = (long)snprintf(buf, CLOG_BUF_SIZE, "%s" CLOG_LOST_LINE "\r",
+                         clog_state.torn ? "\r" : "", ms, clog_cfg.lost);
+    count = len;
+    SetFPos(clog_state.ref_num, fsFromLEOF, 0);
+    if (FSWrite(clog_state.ref_num, &count, buf) == noErr && count == len) {
+        clog_cfg.lost = 0;
+        clog_state.torn = 0;
+    } else if (count > 0) {
+        clog_state.torn = 1;
+    }
+}
+
 void clog_write(ClogLevel level, const char *fmt, ...)
 {
-    static char buf[CLOG_BUF_SIZE];
     unsigned long ticks;
     unsigned long ms;
     int msg_len;
@@ -151,6 +173,9 @@ void clog_write(ClogLevel level, const char *fmt, ...)
        multiplication cannot overflow */
     ticks = TickCount() - clog_state.start_ticks;
     ms = ticks / 3UL * 50UL + ticks % 3UL * 50UL / 3UL;
+
+    if (clog_cfg.lost)
+        report_lost(ms);
 
     CLOG_FORMAT_LINE(buf, CLOG_BUF_SIZE, ms, level, fmt, msg_len);
     /* the sink may have shut the log down */
@@ -168,7 +193,12 @@ void clog_write(ClogLevel level, const char *fmt, ...)
      * on PPC can interfere with the file mark, causing silent data loss. */
     count = (long)msg_len;
     SetFPos(clog_state.ref_num, fsFromLEOF, 0);
-    FSWrite(clog_state.ref_num, &count, buf);
+    if (FSWrite(clog_state.ref_num, &count, buf) != noErr ||
+        count != msg_len) {
+        clog_cfg.lost++;
+        if (count > 0)
+            clog_state.torn = 1;
+    }
 
     /* Flush to disk if requested.  PBFlushFileSync forces the access path
      * buffer to the volume; FlushVol then updates volume catalog metadata.

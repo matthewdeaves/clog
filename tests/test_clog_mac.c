@@ -23,6 +23,9 @@ static unsigned char g_name[256];   /* last name created, a Pascal string */
 static OSErr g_create_err, g_open_err, g_write_err, g_seek_err, g_eof_err;
 /* A locked file opens, but read-only: writing and SetEOF fail */
 static int g_locked;
+/* While positive, a write takes only this many bytes and reports g_short_err */
+static long g_short;
+static OSErr g_short_err;
 static int failures;
 static unsigned long g_ticks = 60;
 
@@ -88,6 +91,12 @@ OSErr FSWrite(short ref, long *count, const void *buf)
     g_writes++;
     if (g_locked) { *count = 0; return fLckdErr; }
     if (g_write_err) { *count = 0; return g_write_err; }
+    if (g_short > 0 && g_short < *count) {
+        *count = g_short;
+        memcpy(g_file + g_pos, buf, (size_t)g_short);
+        g_len = g_pos += g_short;
+        return g_short_err;
+    }
     if (g_pos + *count < (long)sizeof(g_file)) {
         memcpy(g_file + g_pos, buf, (size_t)*count);
         g_pos += *count;
@@ -216,9 +225,35 @@ static void test_errors(void)
     check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init for write errors");
     g_write_err = ioErr;
     CLOG_ERR("lost");
+    CLOG_ERR("lost");           /* the report fails too: the count stays */
     g_write_err = noErr;
     CLOG_ERR("kept");
-    check(file_is("[       0][ERR] kept\r"), "writing resumes after an error");
+    CLOG_ERR("more");
+    check(file_is("[       0][WRN] clog: lines lost: 2\r"
+                  "[       0][ERR] kept\r[       0][ERR] more\r"),
+          "lost lines are counted and reported once");
+
+    /* Part of a line lands: the report starts on a line of its own.  A short
+       write counts whether or not it comes with an error. */
+    for (g_short_err = ioErr; ; g_short_err = noErr) {
+        g_len = 0;
+        g_short = 4;
+        CLOG_ERR("cut");
+        g_short = 0;
+        CLOG_ERR("kept");
+        check(file_is("[   \r[       0][WRN] clog: lines lost: 1\r"
+                      "[       0][ERR] kept\r"),
+              "short write is reported on a new line");
+        if (g_short_err == noErr)
+            break;
+    }
+
+    g_write_err = ioErr;
+    CLOG_ERR("lost");
+    g_write_err = noErr;
+    clog_init("MacTest", CLOG_LVL_WARN);
+    CLOG_ERR("fresh");
+    check(file_is("[       0][ERR] fresh\r"), "a new log starts at none lost");
     clog_shutdown();
     check(g_open == 0, "file closed");
 }

@@ -73,7 +73,9 @@ void        clog_set_network_sink(ClogNetworkSink fn, void *user_data);
  * Single thread only.
  * A line, prefix included, is cut without any mark at 255 characters (POSIX)
  * or 383 (Classic Mac); the prefix is usually 16 of them.
- * Write errors are not reported: on a full disk, lines are lost. */
+ * A line the file does not take (full disk) is counted, and a later
+ * "clog: lines lost: N" line says how many.  On POSIX without flushing, stdio
+ * buffers lines, so the count can be low. */
 #if defined(__GNUC__)
 void        clog_write(ClogLevel level, const char *fmt, ...)
                 __attribute__((format(printf, 2, 3)));

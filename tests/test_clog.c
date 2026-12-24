@@ -4,13 +4,20 @@
  * Returns 0 on success, 1 on any failure.
  */
 
+/* For SIGXFSZ; Darwin declares it without being asked */
+#ifndef __APPLE__
+#define _XOPEN_SOURCE 600
+#endif
+
 #include "clog.h"
 
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <sys/time.h>
+#include <sys/resource.h>
 
 static int failures = 0;
 
@@ -583,6 +590,41 @@ static void test_unwritable(void)
     }
 }
 
+/* A file size limit stands in for a full disk */
+static void test_lost_lines(void)
+{
+    char buf[2048];
+    struct rlimit old, cap;
+    const char *note;
+    int len;
+
+    signal(SIGXFSZ, SIG_IGN);
+    clog_set_file("test_lost.log");
+    clog_set_flush(CLOG_FLUSH_ALL);
+    clog_init("TestApp", CLOG_LVL_INFO);
+    CLOG_ERR("first");
+    len = read_file("test_lost.log", buf, (int)sizeof(buf));
+    getrlimit(RLIMIT_FSIZE, &old);
+    cap = old;
+    cap.rlim_cur = (rlim_t)len;
+    setrlimit(RLIMIT_FSIZE, &cap);
+    CLOG_ERR("one");
+    CLOG_ERR("two");
+    setrlimit(RLIMIT_FSIZE, &old);
+    CLOG_ERR("kept");
+    CLOG_ERR("more");
+    clog_shutdown();
+    clog_set_flush(CLOG_FLUSH_NONE);
+
+    read_file("test_lost.log", buf, (int)sizeof(buf));
+    note = strstr(buf, "][WRN] clog: lines lost: 2\n[");
+    check(note != NULL && strstr(note, "][ERR] kept\n") != NULL,
+          "lost lines are reported before the next line");
+    check(note != NULL && strstr(note + 20, "lines lost") == NULL,
+          "and only once");
+    remove("test_lost.log");
+}
+
 int main(void)
 {
     test_init_success();
@@ -608,6 +650,7 @@ int main(void)
     fprintf(stderr, "\n%d failure(s)\n", failures);
     test_reinit_and_null();
     test_unwritable();
+    test_lost_lines();
 
     return failures > 0 ? 1 : 0;
 }

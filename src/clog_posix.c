@@ -54,6 +54,7 @@ int clog_init(const char *app_name, ClogLevel level)
         clog_state.fp = stderr;
     }
 
+    clog_cfg.lost = 0;
     clog_cfg.initialized = 1;
     return 0;
 }
@@ -70,12 +71,21 @@ void clog_shutdown(void)
     clog_cfg.initialized = 0;
 }
 
+/* Say how many lines were lost; keep the count if that fails too */
+static void report_lost(unsigned long ms)
+{
+    if (fprintf(clog_state.fp, CLOG_LOST_LINE "\n", ms, clog_cfg.lost) >= 0 &&
+        fflush(clog_state.fp) == 0)
+        clog_cfg.lost = 0;
+}
+
 void clog_write(ClogLevel level, const char *fmt, ...)
 {
     static char buf[CLOG_BUF_SIZE];
     struct timeval now;
     unsigned long ms;
     int msg_len;
+    int failed;
 
     if (CLOG_SKIP(level))
         return;
@@ -103,18 +113,23 @@ void clog_write(ClogLevel level, const char *fmt, ...)
         return;
     }
 
-    fprintf(clog_state.fp, "%s\n", buf);
+    if (clog_cfg.lost)
+        report_lost(ms);
+    failed = fprintf(clog_state.fp, "%s\n", buf) < 0;
 
     /* fflush pushes stdio buffers to the kernel; fsync forces kernel
      * buffers to disk.  Both are skipped in FLUSH_NONE mode for maximum
      * throughput — stderr is unbuffered by default so it still appears
      * promptly.  FLUSH_ERRORS only flushes for ERR/WARN. */
     if (CLOG_WANTS_FLUSH(level)) {
-        fflush(clog_state.fp);
+        if (fflush(clog_state.fp) != 0)
+            failed = 1;
         if (clog_state.fp != stderr) {
             fsync(fileno(clog_state.fp));
         }
     }
 
+    if (failed)
+        clog_cfg.lost++;
     clog_in_write = 0;
 }
