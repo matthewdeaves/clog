@@ -491,6 +491,13 @@ static void test_flush_modes(void)
         check(g_vol_flushes - vol == i * 2 + 1,
               "shutdown flushes the volume");
     }
+
+    clog_init("MacTest", CLOG_LVL_DBG);
+    g_write_err = ioErr;
+    CLOG_ERR("lost");
+    g_write_err = noErr;
+    check(g_pending == ON_DISK, "a lost line still takes those before it to disk");
+    clog_shutdown();
     clog_set_flush(CLOG_FLUSH_NONE);
 }
 

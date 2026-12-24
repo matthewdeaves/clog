@@ -148,7 +148,8 @@ static void my_sink(const char *msg, int len, void *user_data)
 clog_set_network_sink(my_sink, my_socket);
 ```
 
-On the other computer, run anything that prints what arrives. For UDP on port
+A network may lose lines or change their order (UDP does): the file on the Mac is
+the whole log. On the other computer, run anything that prints what arrives. For UDP on port
 7356, for example:
 
 ```bash
@@ -242,7 +243,7 @@ so on a slow Mac a line without a `%` is much the cheapest
 You need [Retro68](https://github.com/autc04/Retro68). Run these from the clog
 folder; each leaves a `libclog.a` in its build folder. `MinSizeRel` builds for size
 (`-Os`) and `Release` for speed; with no build type the compiler does not optimise,
-and a log call costs a 68000 about 40 % more. A project that adds clog with
+and a line of plain text costs a 68000 about 40 % more. A project that adds clog with
 `add_subdirectory` gives it its own build type.
 
 ```bash

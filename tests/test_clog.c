@@ -951,6 +951,22 @@ static void test_sink_lifetime(void)
     remove("test_life.log");
 }
 
+static void test_stamp_lifetime(void)
+{
+    clog_set_file("test_life.log");
+    clog_set_stamp("day 2 ");
+    clog_init("TestApp", CLOG_LVL_INFO);
+    clog_shutdown();
+    clog_init("TestApp", CLOG_LVL_INFO);
+    clog_set_network_sink(test_sink, NULL);
+    CLOG_ERR("b");
+    check(strncmp(sink_buf, "day 2 [", 7) == 0, "a stamp stays for the next log");
+    clog_set_stamp(NULL);
+    clog_set_network_sink(NULL, NULL);
+    clog_shutdown();
+    remove("test_life.log");
+}
+
 /* 255 characters fit: 16 of prefix and 239 more.  The sink's length shows
    a cut one too late, which the file cannot. */
 static void test_long_line(void)
@@ -1104,6 +1120,7 @@ int main(void)
     test_append_line_ends();
     test_fsync_errors();
     test_sink_lifetime();
+    test_stamp_lifetime();
     test_long_line();
     test_long_plain_text();
     test_empty_conversion();

@@ -26,8 +26,8 @@ static const char *cut_line(FILE *fp, const char *path)
 
     /* some libraries open "a" at the start; glibc, at the end, needs no seek */
     if (fseek(fp, 0L, SEEK_END) == 0 &&  /* mull-ignore: cxx_replace_scalar_call_zr */
-        /* so that no pipe or terminal, whose seek succeeds, can block */
-        ftell(fp) > 0) {  /* mull-ignore: cxx_gt_to_ge,cxx_replace_scalar_call_nz */
+        /* an empty file cut nothing; a pipe or terminal, 0 too, could block */
+        ftell(fp) > 0) {
         FILE *in = fopen(path, "r");
 
         last = 0;       /* mull-ignore: cxx_assign_const, unread: as cut */
