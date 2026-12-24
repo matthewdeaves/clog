@@ -23,7 +23,7 @@ application or library names in the sources.
 
 ## Recent Changes
 
-- Unreleased (since v1.5.1): default Mac log name `<app_name> Log`;
+- v1.6.0: default Mac log name `<app_name> Log`;
   `CLOG_LVL_DEBUG`; `clog_set_level` returns int; lost lines are reported;
   `CLOG_MIN_LEVEL` outside 1-4 is a compile error; `clog_level_name` removed;
   failed flushes count as lost lines; `clog_shutdown` reports lines lost at the

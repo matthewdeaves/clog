@@ -58,7 +58,7 @@ With CMake:
 include(FetchContent)
 FetchContent_Declare(clog
     GIT_REPOSITORY https://github.com/matthewdeaves/clog.git
-    GIT_TAG        v1.5.1
+    GIT_TAG        v1.6.0
     GIT_SHALLOW    TRUE
 )
 set(CLOG_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -67,14 +67,6 @@ target_link_libraries(myapp PRIVATE clog)
 ```
 
 `FetchContent_MakeAvailable` needs CMake 3.14 or later.
-
-1.5.1, the version pinned above, has no `CLOG_LVL_DEBUG`, lost-line report, run
-marks or padded timestamps, and its `clog_set_level` returns nothing. A C++-only
-CMake project has to enable C to add it. A level
-name in `CLOG_MIN_LEVEL` compiles there and silently removes every call. On a
-Classic Mac it flushes the default volume only, names the default log after
-`app_name` alone (so `clog_init` returns -1 if your application file has that
-name), and returns 0 for a locked file, then logs nothing.
 
 Have a local copy? Use `add_subdirectory(path/to/clog)` in place of
 `include(FetchContent)`, `FetchContent_Declare` and
