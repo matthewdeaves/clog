@@ -13,6 +13,7 @@ int main(void)
 {
     const char *peer = "PlayerTwo";
 
+    clog_set_file("MyApp Log");
     if (clog_init("MyApp", CLOG_LVL_INFO) != 0)
         return 1;                 /* the log file could not be opened */
     CLOG_INFO("Connected to %s", peer);
@@ -22,8 +23,8 @@ int main(void)
 }
 ```
 
-On a Classic Mac the file `MyApp Log` then holds this (Linux and macOS print it
-to stderr):
+The file `MyApp Log` then holds this (without the `clog_set_file` line, Linux and
+macOS print it to stderr):
 
 ```
 [       0][INF] Connected to PlayerTwo
@@ -60,13 +61,13 @@ FetchContent_MakeAvailable(clog)
 target_link_libraries(myapp PRIVATE clog)
 ```
 
-These pages describe some things newer than 1.5.1, the version pinned above.
-1.5.1 names the default Mac log after the app alone, so there the example needs
-`clog_set_file("MyApp Log")` before `clog_init`. It also lacks `CLOG_LVL_DEBUG`,
-the lost-line report, the line between appended runs, padded timestamps and the
-`CLOG_MIN_LEVEL` check, and its `clog_set_level` returns nothing. On a Classic
-Mac its `clog_init` returns 0 for a locked file and then logs nothing. It still
-has `clog_level_name`, which has since been removed.
+`FetchContent_MakeAvailable` needs CMake 3.14 or later.
+
+Newer than 1.5.1, the version pinned above, are `CLOG_LVL_DEBUG`, the lost-line
+report, the marks between appended runs, padded timestamps and the value
+`clog_set_level` returns.
+On a Classic Mac, 1.5.1 also names the default log after the app alone, and
+returns 0 for a locked file and then logs nothing.
 
 Have a local copy? Use `add_subdirectory(path/to/clog)` in place of the
 `FetchContent` lines.

@@ -29,7 +29,8 @@ target_compile_definitions(clog PUBLIC CLOG_STRIP)
 ```
 
 Without CMake, pass `-DCLOG_MIN_LEVEL=2` or `-DCLOG_STRIP` to the compiler. A
-removed call does not evaluate its arguments.
+removed call does not evaluate its arguments, so either setting can leave a
+variable of yours unused, and your compiler may warn about it.
 
 `CLOG_STRIP` removes only the `CLOG_` macros' calls. `clog_init` and
 `clog_shutdown` are ordinary functions, so guard them, or the program still
@@ -52,11 +53,13 @@ clog_set_file("debug.log");   /* before clog_init */
 ```
 
 A Classic Mac puts a file you have not given a path in the default folder
-(normally the folder the application is in). `clog_init` returns -1 for a locked
-file.
+(normally the folder the application is in). A Classic Mac path is written
+`Disk:Folder:File`, as in `"Macintosh HD:Logs:MyApp Log"`, and the folders must
+exist. `clog_init` returns -1 for a locked file.
 
-When you keep earlier runs with `clog_set_append(1)`, each run starts with a
-line like `--- new run: MyApp ---`.
+Launching your program again replaces the last log. To keep earlier runs, call
+`clog_set_append(1)` before `clog_init`; each run then starts with a line like
+`--- new run: MyApp ---`.
 
 On a Mac the file has type `TEXT`, creator `CLog` and Mac line endings. No
 application owns that creator, so double-clicking may not open it: drag it onto
@@ -65,7 +68,8 @@ another editor for a long log.
 
 ## Flushing
 
-Without flushing, the last lines can be lost in a crash. On a Classic Mac,
+Without flushing, the last lines can be lost in a crash, so while you are hunting
+one, use `CLOG_FLUSH_ALL`. On a Classic Mac,
 `FSWrite` alone does not promise that bytes reach the disk (Inside Macintosh
 IV).
 
