@@ -58,23 +58,18 @@ jobs:
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
-      - name: Install cppcheck
-        run: sudo apt-get update && sudo apt-get install -y cppcheck
-
-      # missingIncludeSystem: cppcheck is not given the system headers, and
-      # the Mac ones (Files.h) are not on this runner
-      - name: Run cppcheck
+      - name: Install the checkers
         run: |
-          cppcheck --error-exitcode=1 \
-            --enable=warning,performance --check-level=exhaustive \
-            --suppress=missingIncludeSystem \
-            -I include \
-            src/
-
-      - name: Complexity, duplicates and dead code
-        run: |
+          sudo apt-get update
+          sudo apt-get install -y cppcheck clang-tidy shellcheck
           python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -q lizard==1.24.3
-          /tmp/venv/bin/python tools/code_health.py
+          echo /tmp/venv/bin >> "$GITHUB_PATH"
+          curl -sSfLo /tmp/jscpd.tgz https://registry.npmjs.org/jscpd-linux-x64-musl/-/jscpd-linux-x64-musl-5.4.4.tgz
+          echo "ef07b354791ca5c47ec466c46a30d83a8ae0e78ea39d53e4db561bc1c987b07a  /tmp/jscpd.tgz" | sha256sum -c
+          tar xzf /tmp/jscpd.tgz -C /tmp && echo /tmp/package/bin >> "$GITHUB_PATH"
+
+      - name: Lines, complexity, duplicates, dead code and findings
+        run: cmake -B build && cmake --build build --target health
 
   # Cross-compilation jobs: the code compiles for the Classic Mac targets
   build-68k:
@@ -87,7 +82,10 @@ jobs:
       - name: Build for 68k
         run: |
           mkdir build-68k && cd build-68k
-          cmake .. -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/m68k-apple-macos/cmake/retro68.toolchain.cmake
+          # a 68000 has little stack (docs/usage.md).  384 is the Mac line
+          # buffer: a function that takes it from the stack fails.
+          cmake .. -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/m68k-apple-macos/cmake/retro68.toolchain.cmake \
+            -DCMAKE_C_FLAGS=-Wstack-usage=384
           make
 
   build-ppc:

@@ -25,7 +25,7 @@ static unsigned char g_name[256];   /* last name created, a Pascal string */
 static OSErr g_create_err, g_open_err, g_write_err, g_seek_err, g_eof_err;
 static OSErr g_flush_err, g_vol_err;
 static int g_creates;
-static OSErr g_vref_err, g_info_err, g_geteof_err;
+static OSErr g_vref_err, g_info_err, g_geteof_err, g_read_err, g_close_err;
 /* What the last flushes were given */
 static short g_flushed_ref, g_flushed_vol;
 /* A locked file opens, but read-only: writing and SetEOF fail */
@@ -80,7 +80,8 @@ OSErr HOpenDF(short v, long d, const unsigned char *n, char p, short *ref)
 { return !d && p == fsRdWrPerm ? FSOpen(n, v, ref) : ioErr; }
 OSErr HGetFInfo(short v, long d, const unsigned char *n, FInfo *info)
 { return d ? ioErr : GetFInfo(n, v, info); }
-OSErr FSClose(short ref) { (void)ref; g_open--; return noErr; }
+OSErr FSClose(short ref)
+{ (void)ref; g_open--; return g_close_err; }
 OSErr SetFPos(short ref, short mode, long off)
 {
     long pos = (mode == fsFromLEOF) ? g_len + off : off;
@@ -100,6 +101,7 @@ OSErr GetEOF(short ref, long *eof)
 OSErr FSRead(short ref, long *count, void *buf)
 {
     (void)ref;
+    if (g_read_err) { *count = 0; return g_read_err; }
     if (g_pos + *count > g_len) { *count = 0; return eofErr; }
     memcpy(buf, g_file + g_pos, (size_t)*count);
     g_pos += *count;
@@ -134,10 +136,13 @@ OSErr FSWrite(short ref, long *count, const void *buf)
     if (g_write_err) { *count = 0; return g_write_err; }
     if (g_short > 0 && g_short < *count) {
         long n = g_short;
-        if (g_short_writes > 0 && --g_short_writes == 0) {
-            g_short = 0;
-            if (g_then_full)
-                g_write_err = ioErr;
+        if (g_short_writes > 0) {
+            g_short_writes--;
+            if (g_short_writes == 0) {
+                g_short = 0;
+                if (g_then_full)
+                    g_write_err = ioErr;
+            }
         }
         *count = n;
         memcpy(g_file + g_pos, buf, (size_t)n);
@@ -196,6 +201,8 @@ static void test_existing_files(void)
     clog_shutdown();
 }
 
+static void refused(const char *name);
+
 static void test_append(void)
 {
     existing_file('TEXT', "old log\r");
@@ -216,12 +223,15 @@ static void test_append(void)
     check(file_is("x\r--- new run: MacTest ---\r"),
           "even a line of one character");
     existing_file('TEXT', "old\r");
-    g_geteof_err = ioErr;
     clog_init("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij", CLOG_LVL_WARN);
-    g_geteof_err = noErr;
     clog_shutdown();
     check(file_is("old\r--- new run: ABCDEFGHIJKLMNOPQRSTUVWXYZabcde ---\r"),
-          "without a length it still appends; a name is cut to 31");
+          "a name is cut to 31");
+    existing_file('TEXT', "old\r");
+    g_geteof_err = ioErr;
+    refused("init fails when append cannot read the length");
+    g_geteof_err = noErr;
+    check(file_is("old\r"), "and leaves the log alone");
 
     existing_file('TEXT', "");
     check(clog_init("MacTest", CLOG_LVL_WARN) == 0,
@@ -296,8 +306,8 @@ static void test_lost_report(void)
     g_short = 4;
     g_short_writes = 1;
     CLOG_ERR("cut");
+    g_write_err = ioErr;        /* shutdown cannot report it either */
     clog_init("MacTest", CLOG_LVL_WARN);
-    g_write_err = ioErr;
     CLOG_ERR("lost");
     g_write_err = noErr;
     CLOG_ERR("kept");
@@ -310,15 +320,29 @@ static void test_lost_report(void)
 static void test_long_uptime(void)
 {
     unsigned long k = ULONG_MAX / 150 + 1;   /* 3k ticks is 50k ms */
-    char want[64];
+    char want[80];
+    int i;
 
     check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init for uptime");
     g_ticks += 3 * k + 2;
     CLOG_ERR("late");
     g_file[g_len] = '\0';
-    sprintf(want, "[%8lu][ERR] late\r", 50 * k + 33);
+    (void)sprintf(want, "[%8lu][ERR] late\r", 50 * k + 33);
     check(strcmp(g_file, want) == 0, "timestamp past the overflow point");
+
+    /* the longest report: it must fit its buffer, or it brings strange bytes */
+    g_len = 0;
+    g_short = 1;
+    g_short_writes = 1;
+    for (i = 0; i < 12; i++) {
+        CLOG_ERR("cut, then lost");
+        g_write_err = ioErr;
+    }
+    g_write_err = noErr;
     clog_shutdown();
+    g_file[g_len] = '\0';
+    (void)sprintf(want, "[\r[%8lu][WRN] clog: lines lost: 12\r", 50 * k + 33);
+    check(strcmp(g_file, want) == 0, "a late report of many lines is whole");
 }
 
 /* clog_init must say no, and leave nothing open or written */
@@ -414,9 +438,11 @@ static void test_errors(void)
 static void test_flush_modes(void)
 {
     static const int modes[] = { CLOG_FLUSH_NONE, CLOG_FLUSH_ALL };
-    int i, before, vol;
+    int i;
 
     for (i = 0; i < 2; i++) {
+        int before, vol;
+
         clog_set_flush(modes[i]);
         clog_init("MacTest", CLOG_LVL_DBG);
         before = g_flushes;
@@ -464,8 +490,11 @@ static void test_lost_at_end(void)
     int writes;
 
     lose_one();
+    g_ticks += 3;
     clog_shutdown();
-    check(file_is(FIRST LOST1), "shutdown reports a lost line");
+    g_ticks -= 3;
+    check(file_is(FIRST "[      50][WRN] clog: lines lost: 1\r"),
+          "shutdown reports a lost line, with its own time");
 
     lose_one();
     g_write_err = ioErr;
@@ -587,6 +616,7 @@ static void flush_fails(OSErr *err, const char *name)
     g_len = 0;
     *err = ioErr;
     CLOG_ERR("one");
+    /* cppcheck-suppress redundantAssignment ; the call above reads it */
     *err = noErr;
     CLOG_ERR("two");
     CLOG_ERR("three");
@@ -612,6 +642,45 @@ static void test_flush_errors(void)
           "a line that fails twice counts once");
     clog_shutdown();
     clog_set_flush(CLOG_FLUSH_NONE);
+}
+
+/* A call that fails must not cost bytes that are already in the file */
+static void test_no_overwrite(void)
+{
+    existing_file('TEXT', "old log\r");
+    clog_set_append(1);
+    g_read_err = ioErr;
+    refused("init fails when the last byte cannot be read");
+    g_read_err = noErr;
+    check(file_is("old log\r"), "and the old log keeps its last byte");
+    clog_set_append(0);
+
+    lose_one();
+    g_pos = 0;                  /* MacTCP moved the mark, and the seek fails */
+    g_seek_err = ioErr;
+    CLOG_ERR("lost");
+    g_seek_err = noErr;
+    check(file_is(FIRST), "no write where a failed seek left the mark");
+    CLOG_ERR("kept");
+    check(file_is(FIRST LOST2 KEPT), "and the line counts as lost");
+    clog_shutdown();
+}
+
+/* Nothing can be told of a failed close: it must only not be in the way */
+static void test_close_fails(void)
+{
+    int vol;
+
+    existing_file('TEXT', "");
+    clog_init("MacTest", CLOG_LVL_WARN);
+    vol = g_vol_flushes;
+    g_close_err = ioErr;
+    clog_shutdown();
+    g_close_err = noErr;
+    check(g_vol_flushes == vol + 1 && g_open == 0,
+          "the volume is flushed although the close failed");
+    check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "and a new log opens");
+    clog_shutdown();
 }
 
 static void test_reinit_and_null(void)
@@ -644,14 +713,12 @@ int main(void)
     g_file[g_len] = '\0';
     check(strstr(g_file, "[       0][WRN] careful 3\r") != NULL, "line format");
 
-    memset(big, 'x', sizeof(big) - 1);
-    big[sizeof(big) - 1] = '\0';
+    memset(big, 'x', sizeof(big));  /* no NUL: the precisions bound it */
     g_len = 0;
-    CLOG_ERR("%s", big);
+    CLOG_ERR("%.600s", big);
     check(g_len == 384 && g_file[383] == '\r', "long line cut to the buffer");
-    big[368] = '\0';            /* 383 characters fit, and no more */
-    g_len = 0;
-    CLOG_ERR("%s", big);
+    g_len = 0;                  /* 383 characters fit, and no more */
+    CLOG_ERR("%.368s", big);
     check(g_len == 384 && g_file[383] == '\r', "and at exactly one too many");
 
     clog_shutdown();
@@ -670,5 +737,7 @@ int main(void)
     test_file_names();
     test_too_long_name();
     test_flush_errors();
+    test_no_overwrite();
+    test_close_fails();
     return failures ? 1 : 0;
 }

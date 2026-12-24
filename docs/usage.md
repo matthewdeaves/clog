@@ -57,7 +57,12 @@ clog_set_file("debug.log");   /* before clog_init */
 A Classic Mac puts a file you have not given a path in the default folder
 (normally the folder the application is in). A Classic Mac path is written
 `Disk:Folder:File`, as in `"Macintosh HD:Logs:MyApp Log"`, and the folders must
-exist. `clog_init` returns -1 for a locked file.
+exist. `clog_init` returns -1 for a locked file, for one that is not of type `TEXT`,
+and for a name of more than 31 characters.
+
+On Linux and macOS a name without a path goes to the working directory. For a
+program started from the Finder that is `/`, where it may not write: give a full
+path, such as one in `Library/Logs` in the user's home folder.
 
 Launching your program again replaces the last log. To keep earlier runs, call
 `clog_set_append(1)` before `clog_init`; each run then starts with a line like
@@ -76,8 +81,18 @@ returns to newlines:
 tr '\r' '\n' < "MyApp Log"
 ```
 
-The levels appear as `ERR`, `WRN`, `INF` and `DBG`, so to find warnings, search for
-`[WRN]`.
+The levels appear as `ERR`, `WRN`, `INF` and `DBG`, so to find warnings, use
+`grep -F '[WRN]'`.
+
+`[WRN] clog: lines lost: 3` means that lines before it could not be written, usually
+because the disk was full. On a Classic Mac, or with `CLOG_FLUSH_ALL`, there were
+three; on Linux and macOS without flushing there can be hundreds more, as they are
+written many at a time and lost together. There a program may also end with
+`clog: the end of the log may be missing` on stderr: the last lines may not be in the
+file.
+
+clog ends each line itself and writes your text as it is, so leave `\n` out of the
+message: at its end it gives a blank line, or a stray character in a Classic Mac log.
 
 ## Flushing
 
@@ -89,6 +104,9 @@ the disk (Inside Macintosh IV).
 ```c
 clog_set_flush(CLOG_FLUSH_ALL);     /* before clog_init */
 ```
+
+After the crash, copy the log before you start the program again: a new run
+replaces it.
 
 | Mode | Classic Mac | POSIX |
 |------|-------------|-------|
@@ -133,6 +151,9 @@ included, holds at most 255 characters on POSIX and 383 on a Classic Mac, plus
 its line ending; a longer one is cut without a mark. On a 68000, clog's own
 functions use under 300 bytes of stack for a log call; the C library's
 `vsnprintf`, which formats the line, and your network sink need more.
+
+The library itself is about 2.2 KB of code and static data on a 68k, built with
+`-Os`.
 
 ## Building for Classic Mac
 

@@ -1,0 +1,11 @@
+# The library stays under 600 lines.  cmake -P tools/line_limit.cmake
+set(total 0)
+foreach(file include/clog.h src/clog_common.h src/clog_posix.c src/clog_mac.c)
+    file(READ ${file} text)
+    string(REGEX REPLACE "[^\n]" "" ends "${text}")
+    string(LENGTH "${ends}" lines)
+    math(EXPR total "${total} + ${lines}")
+endforeach()
+if(total GREATER 599)
+    message(FATAL_ERROR "clog is ${total} lines: the limit is under 600")
+endif()

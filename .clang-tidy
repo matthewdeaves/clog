@@ -1,0 +1,14 @@
+# Run by the health target.  A finding is mended, or excused where it stands.
+# Off: parameter swaps and narrowing (the API's int lengths), Annex K functions
+# that neither C89 nor a Mac has, and the _ISOC99_SOURCE and _XOPEN_SOURCE
+# that old C libraries need.
+Checks: >
+  -*,bugprone-*,clang-analyzer-*,cert-err33-c,misc-unused-*,
+  misc-redundant-expression,performance-*,
+  readability-function-cognitive-complexity,readability-else-after-return,
+  readability-misleading-indentation,readability-non-const-parameter,
+  readability-redundant-*,readability-duplicate-include,
+  readability-inconsistent-declaration-parameter-name,
+  -bugprone-easily-swappable-parameters,-bugprone-narrowing-conversions,
+  -clang-analyzer-security.insecureAPI.*,-bugprone-reserved-identifier
+HeaderFilterRegex: '(src|include|mac_stubs)/'

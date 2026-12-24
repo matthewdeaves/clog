@@ -58,7 +58,7 @@ With CMake:
 include(FetchContent)
 FetchContent_Declare(clog
     GIT_REPOSITORY https://github.com/matthewdeaves/clog.git
-    GIT_TAG        v1.6.0
+    GIT_TAG        v1.6.1
     GIT_SHALLOW    TRUE
 )
 set(CLOG_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -75,12 +75,12 @@ Classic Mac, `src/clog_mac.c`) with your program and add `-Iinclude`.
 
 ## Build it yourself
 
-You need CMake and GCC or Clang (a C++ compiler only for the two C++ tests,
-which are cut short or left out without one). This builds `libclog.a` and runs
+You need CMake and GCC or Clang (a C++ compiler only for the C++ tests, which
+are left out without one). This builds `libclog.a` and runs
 the tests on Linux or macOS:
 
 ```bash
-mkdir -p build && cd build && cmake .. && make && ctest --output-on-failure
+mkdir -p build && cd build && cmake .. && cmake --build . && ctest --output-on-failure
 ```
 
 For old Macs, see [building for Classic Mac](docs/usage.md#building-for-classic-mac).
@@ -94,6 +94,8 @@ default GNU mode, not with `-std=c89`.
 ## Good to know
 
 - Log from your main loop, never from interrupt code.
+- By default the last lines can be lost in a crash; [flushing](docs/usage.md#flushing)
+  prevents that.
 - On a Classic Mac every line written is a File Manager call, so think about
   [release builds](docs/usage.md#release-builds).
 
