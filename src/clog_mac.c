@@ -61,14 +61,18 @@ static OSErr mark_run(void)
     long count = 1, size = 0;
     OSErr err;
 
+    /* Was the last line cut?  A failed call ends it here: a byte not read
+       leaves the mark before the end, where the run mark would overwrite. */
     err = SetFPos(clog_state.ref_num, fsFromLEOF, 0);
+    if (err == noErr)
+        err = GetEOF(clog_state.ref_num, &size);
+    if (err == noErr && size > 0) {     /* an empty file refuses the seek */
+        err = SetFPos(clog_state.ref_num, fsFromLEOF, -1);
+        if (err == noErr)
+            err = FSRead(clog_state.ref_num, &count, &last);
+    }
     if (err != noErr)
         return err;
-    /* Was the last line cut?  An empty file refuses the seek, and then the
-       next write too. */
-    GetEOF(clog_state.ref_num, &size);
-    if (size > 0 && SetFPos(clog_state.ref_num, fsFromLEOF, -1) == noErr)
-        FSRead(clog_state.ref_num, &count, &last);
     count = (long)snprintf(mark, sizeof(mark), CLOG_RUN_MARK "\r",
                            last == '\r' ? "" : "\r", clog_state.app_name);
     /* a locked file opens, read-only: this is where that shows */
@@ -83,7 +87,8 @@ static void report_lost(unsigned long ms)
 
     count = len = (long)snprintf(line, sizeof(line), "%s" CLOG_LOST_LINE "\r",
                          clog_cfg.torn ? "\r" : "", ms, clog_cfg.lost);
-    SetFPos(clog_state.ref_num, fsFromLEOF, 0);
+    if (SetFPos(clog_state.ref_num, fsFromLEOF, 0) != noErr)
+        return;                         /* the mark could be anywhere */
     if (FSWrite(clog_state.ref_num, &count, line) == noErr && count == len) {
         clog_cfg.lost = clog_cfg.torn = 0;
     } else if (count > 0) {
@@ -187,9 +192,10 @@ void clog_write(ClogLevel level, const char *fmt, ...)
     /* Seek to EOF before each write: on PPC, MacTCP async I/O can move the
      * file mark, and data is then silently lost. */
     count = (long)msg_len;
-    SetFPos(clog_state.ref_num, fsFromLEOF, 0);
-    if (FSWrite(clog_state.ref_num, &count, buf) != noErr ||
-        count != msg_len) {
+    if (SetFPos(clog_state.ref_num, fsFromLEOF, 0) != noErr) {
+        failed = 1;                     /* not where the mark was left */
+    } else if (FSWrite(clog_state.ref_num, &count, buf) != noErr ||
+               count != msg_len) {
         failed = 1;
         if (count > 0)
             clog_cfg.torn = 1;
