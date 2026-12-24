@@ -2,6 +2,8 @@ cmake_minimum_required(VERSION 3.10)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     project(clog VERSION 1.5.1 LANGUAGES C)
+else()
+    enable_language(C)          # the project adding clog may be C++ only
 endif()
 
 # C89 strict mode
@@ -72,6 +74,20 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
              --build-options -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
                              -DCLOG_MIN_LEVEL=2 -DCLOG_BUILD_TESTS=OFF
              --test-command consumer)
+
+    # The same for a C++-only project, where a C++ compiler is there
+    include(CheckLanguage)
+    check_language(CXX)
+    if(CMAKE_CXX_COMPILER)
+        add_test(NAME test_cxx_consumer COMMAND ${CMAKE_CTEST_COMMAND}
+                 --build-and-test ${CMAKE_CURRENT_SOURCE_DIR}/tests/consumer
+                                  ${CMAKE_CURRENT_BINARY_DIR}/cxx_consumer
+                 --build-generator ${CMAKE_GENERATOR}
+                 --build-options -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
+                                 -DCONSUMER_LANGUAGE=CXX
+                                 -DCLOG_BUILD_TESTS=OFF
+                 --test-command consumer)
+    endif()
 
     # clog.h under the strictest warnings, in C and C++
     add_test(NAME test_header
