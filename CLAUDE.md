@@ -48,6 +48,8 @@ but a program of the owner's that is not on this machine calls it.
 
 ## Recent Changes
 
+- v1.6.1: a run appended after a cut line starts on a line of its own; smaller on a Mac;
+  no library in the release any more, only the sources
 - v1.6.0: default Mac log name `<app_name> Log`;
   `CLOG_LVL_DEBUG`; `clog_set_level` returns int; lost lines are reported;
   `CLOG_MIN_LEVEL` outside 1-4 is a compile error; `clog_level_name` removed;

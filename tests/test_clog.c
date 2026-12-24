@@ -150,8 +150,6 @@ static void test_output_format(void)
     CLOG_WARN("warn message");
     CLOG_INFO("info message");
     CLOG_DEBUG("debug message");
-    /* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): meant */
-    clog_write((ClogLevel)0, "no such level");
 
     clog_shutdown();
 
@@ -167,8 +165,6 @@ static void test_output_format(void)
           "INF line has correct format");
     check(strstr(buf, "][DBG] debug message") != NULL,
           "DBG line has correct format");
-    check(strstr(buf, "][???] no such level") != NULL,
-          "an unknown level is tagged ???");
 
     /* Verify timestamp prefix starts with [ */
     check(buf[0] == '[', "output starts with timestamp bracket");

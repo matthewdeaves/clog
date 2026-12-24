@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
-    project(clog VERSION 1.6.0 LANGUAGES C)
+    project(clog VERSION 1.6.1 LANGUAGES C)
 else()
     enable_language(C)          # the project adding clog may be C++ only
 endif()
@@ -60,10 +60,11 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
     target_link_libraries(test_clog clog_faked)
     add_test(NAME test_clog COMMAND test_clog)
 
-    # CLOG_STRIP and every CLOG_MIN_LEVEL: what the macros keep
-    foreach(def CLOG_STRIP CLOG_MIN_LEVEL=1 CLOG_MIN_LEVEL=2
+    # CLOG_STRIP, every CLOG_MIN_LEVEL and both: what the macros keep
+    foreach(def CLOG_STRIP CLOG_STRIP,CLOG_MIN_LEVEL=2 CLOG_MIN_LEVEL=1 CLOG_MIN_LEVEL=2
                 CLOG_MIN_LEVEL=3 CLOG_MIN_LEVEL=4)
-        string(REPLACE "=" "_" name "test_${def}")
+        string(REGEX REPLACE "[=,]" "_" name "test_${def}")
+        string(REPLACE "," ";" def "${def}")
         add_executable(${name} tests/test_strip.c)
         target_compile_definitions(${name} PRIVATE ${def})
         target_link_libraries(${name} clog)

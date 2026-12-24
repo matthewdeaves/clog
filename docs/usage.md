@@ -76,8 +76,8 @@ returns to newlines:
 tr '\r' '\n' < "MyApp Log"
 ```
 
-The levels appear as `ERR`, `WRN`, `INF` and `DBG`, so to find warnings, search for
-`[WRN]`.
+The levels appear as `ERR`, `WRN`, `INF` and `DBG`, so to find warnings, use
+`grep -F '[WRN]'`.
 
 `[WRN] clog: lines lost: 3` means that three lines before it could not be written,
 usually because the disk was full. On Linux and macOS a program may also end with

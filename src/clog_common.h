@@ -79,15 +79,18 @@ void clog_set_network_sink(ClogNetworkSink fn, void *user_data)
     clog_cfg.net_sink_data = user_data;
 }
 
+#define CLOG_LOST "][WRN] clog: lines lost: "
+
 /* Said before the next line once writing works again.  Its own buffer: a sink
    that shuts the log down is still reading the line's. */
 static void clog_report_lost(unsigned long ms)
 {
-    char line[64];
+    /* the longest: 20 digits of a long, 11 characters of an int, the NUL */
+    char line[sizeof(CLOG_EOL "[" CLOG_LOST CLOG_EOL) + 20 + 11];
     int len;
 
     len = snprintf(line, sizeof(line),
-                   "%s[%8lu][WRN] clog: lines lost: %d" CLOG_EOL,
+                   "%s[%8lu" CLOG_LOST "%d" CLOG_EOL,
                    clog_cfg.torn ? CLOG_EOL : "", ms, clog_cfg.lost);
     if (clog_port_put(line, len, CLOG_PUT_CHECK) == 0)
         clog_cfg.lost = clog_cfg.torn = 0;
