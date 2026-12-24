@@ -29,9 +29,9 @@ static struct {
     short             ref_num;
 } clog_state;
 
-/* Create the file, or check that an existing one is a text log: the default
-   name is the application's own, and truncating the application would destroy
-   its data fork (the code, on PowerPC).  Then open it.  Carbon dropped the
+/* Create the file, or check that an existing one is a text log: truncating an
+   application would destroy its data fork (the code, on PowerPC).  Then open
+   it.  Carbon dropped the
    classic open-by-name calls; the HFS variants take vRefNum + dirID (0/0 =
    default directory). */
 static OSErr open_log(ConstStr255Param pname)
@@ -67,6 +67,7 @@ static OSErr open_log(ConstStr255Param pname)
 int clog_init(const char *app_name, ClogLevel level)
 {
     const char *fname;
+    char default_name[32];              /* HFS names have 31 characters */
     Str255 pname;
     OSErr err;
     int len;
@@ -81,9 +82,13 @@ int clog_init(const char *app_name, ClogLevel level)
     clog_state.app_name[31] = '\0';
     clog_cfg.min_level = level;
 
-    fname = (clog_cfg.custom_file != NULL)
-          ? clog_cfg.custom_file
-          : clog_state.app_name;
+    /* "<app> Log", so as not to be the application's own name */
+    fname = clog_cfg.custom_file;
+    if (fname == NULL) {
+        snprintf(default_name, sizeof(default_name), "%.27s Log",
+                 clog_state.app_name);
+        fname = default_name;
+    }
 
     /* Convert C string to Pascal string */
     len = (int)strlen(fname);

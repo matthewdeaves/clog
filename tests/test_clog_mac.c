@@ -18,6 +18,7 @@ static long g_len, g_pos;
 static int g_exists;
 static OSType g_type;
 static int g_writes, g_flushes, g_open;
+static unsigned char g_name[256];   /* last name created, a Pascal string */
 /* Errors the next calls return (noErr: none) */
 static OSErr g_create_err, g_open_err, g_write_err, g_seek_err, g_eof_err;
 /* A locked file opens, but read-only: writing and SetEOF fail */
@@ -28,7 +29,8 @@ static unsigned long g_ticks = 60;
 unsigned long TickCount(void) { return g_ticks; }
 OSErr Create(const unsigned char *n, short v, long c, long t)
 {
-    (void)n; (void)v; (void)c;
+    (void)v; (void)c;
+    memcpy(g_name, n, (size_t)n[0] + 1);
     if (g_create_err) return g_create_err;
     if (g_exists) return dupFNErr;
     g_exists = 1;
@@ -115,7 +117,7 @@ static int file_is(const char *contents)
            memcmp(g_file, contents, (size_t)g_len) == 0;
 }
 
-/* The default log name is the app's own: never open a non-TEXT file */
+/* Never open a non-TEXT file, such as an application */
 static void test_existing_files(void)
 {
     existing_file('APPL', "CODE");
@@ -258,6 +260,31 @@ static void test_sink_shutdown(void)
     clog_set_network_sink(NULL, NULL);
 }
 
+static int name_is(const char *want)
+{
+    return g_name[0] == strlen(want) &&
+           memcmp(g_name + 1, want, strlen(want)) == 0;
+}
+
+static void test_file_names(void)
+{
+    g_exists = 0;
+    clog_init("MacTest", CLOG_LVL_WARN);
+    check(name_is("MacTest Log"), "default name is the app's plus Log");
+    clog_shutdown();
+
+    clog_init("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij", CLOG_LVL_WARN);
+    check(name_is("ABCDEFGHIJKLMNOPQRSTUVWXYZa Log") && g_name[0] == 31,
+          "long default name cut to HFS's 31 characters");
+    clog_shutdown();
+
+    clog_set_file("Other Log");
+    clog_init("MacTest", CLOG_LVL_WARN);
+    check(name_is("Other Log"), "clog_set_file names the file");
+    clog_shutdown();
+    clog_set_file(NULL);
+}
+
 static void test_reinit_and_null(void)
 {
     existing_file('TEXT', "");
@@ -303,5 +330,6 @@ int main(void)
     test_flush_modes();
     test_sink_shutdown();
     test_reinit_and_null();
+    test_file_names();
     return failures ? 1 : 0;
 }

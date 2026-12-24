@@ -42,10 +42,9 @@ typedef enum {
  * clog_init returns 0, or -1 if the file cannot be opened: check it, because
  * after -1 every log call does nothing.  Any log already open is shut down
  * first, even when app_name is NULL (which returns -1).  It replaces the last run's file
- * unless clog_set_append(1) was called.  app_name (cut to 31 characters) is
- * the default file name on a Classic Mac, where init also refuses to open an
- * existing file that is not type TEXT: an application called app_name in the
- * same folder needs another log name from clog_set_file. */
+ * unless clog_set_append(1) was called.  On a Classic Mac the default file is
+ * "<app_name> Log" (app_name cut to 27 characters), and init refuses to open
+ * an existing file that is not type TEXT. */
 int         clog_init(const char *app_name, ClogLevel level);
 void        clog_shutdown(void);
 
