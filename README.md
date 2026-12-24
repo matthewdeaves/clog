@@ -62,10 +62,9 @@ With CMake:
 include(FetchContent)
 FetchContent_Declare(clog
     GIT_REPOSITORY https://github.com/matthewdeaves/clog.git
-    GIT_TAG        v1.7.1
+    GIT_TAG        v1.7.2
     GIT_SHALLOW    TRUE
 )
-set(CLOG_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(clog)
 target_link_libraries(myapp PRIVATE clog)
 ```

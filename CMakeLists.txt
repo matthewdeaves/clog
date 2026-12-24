@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
-    project(clog VERSION 1.7.1 LANGUAGES C)
+    project(clog VERSION 1.7.2 LANGUAGES C)
 else()
     enable_language(C)          # the project adding clog may be C++ only
 endif()
@@ -47,9 +47,14 @@ if(NOT CLOG_MIN_LEVEL STREQUAL "")
     target_compile_definitions(clog PUBLIC CLOG_MIN_LEVEL=${CLOG_MIN_LEVEL})
 endif()
 
-# Test executable (POSIX only)
+# Test executable (POSIX only).  Off in a project that adds clog, which would
+# otherwise get its targets, its tests and enable_testing()
 if(NOT DEFINED CLOG_BUILD_TESTS)
-    option(CLOG_BUILD_TESTS "Build clog test applications" ON)
+    set(alone OFF)
+    if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+        set(alone ON)
+    endif()
+    option(CLOG_BUILD_TESTS "Build clog test applications" ${alone})
 endif()
 if(CLOG_BUILD_TESTS AND NOT CLOG_MIN_LEVEL STREQUAL ""
    AND CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
@@ -93,6 +98,13 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
              --build-generator ${CMAKE_GENERATOR}
              --build-options -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
                              -DCLOG_MIN_LEVEL=2 -DCLOG_BUILD_TESTS=OFF
+             --test-command consumer)
+    # A project that sets nothing gets the library and only CLOG_ cache names
+    add_test(NAME test_consumer_plain COMMAND ${CMAKE_CTEST_COMMAND}
+             --build-and-test ${CMAKE_CURRENT_SOURCE_DIR}/tests/consumer
+                              ${CMAKE_CURRENT_BINARY_DIR}/consumer_plain
+             --build-generator ${CMAKE_GENERATOR}
+             --build-options -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
              --test-command consumer)
     # The same, the level given by a plain set() in the project's own file
     add_test(NAME test_consumer_set COMMAND ${CMAKE_CTEST_COMMAND}
@@ -215,10 +227,10 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
 endif()
 
 # The cost of a log call on a 68000, where a GameKit checkout is at hand
-set(GAMEKIT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../gamekit" CACHE PATH
-    "A GameKit checkout, for its 68000 simulator")
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR AND CLOG_BUILD_TESTS
    AND CMAKE_SYSTEM_NAME STREQUAL "Retro68")
+    set(GAMEKIT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../gamekit" CACHE PATH
+        "A GameKit checkout, for its 68000 simulator")
     if(EXISTS ${GAMEKIT_DIR}/tools/sim68k/sim.c)
         include(tests/cycles.cmake)
     else()

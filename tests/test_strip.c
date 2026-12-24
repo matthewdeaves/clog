@@ -10,6 +10,8 @@
 
 #ifdef CLOG_STRIP
 #define KEPT 0
+#elif !defined(CLOG_MIN_LEVEL)
+#define KEPT 4            /* nothing set: all four */
 #else
 #define KEPT CLOG_MIN_LEVEL
 #endif
