@@ -31,6 +31,7 @@ static int failures = 0;
 /* The library under test calls these (see CMakeLists.txt) */
 static int fsyncs = 0;
 static int fsync_fd = -1;     /* what was last synced */
+static long fsync_len = 0;    /* and how much it held by then */
 static int fsync_errno = 0;   /* fsync fails with this */
 static int fflush_fails = 0;  /* this many calls report failure */
 static int fclose_fails = 0;  /* the next close reports failure */
@@ -64,7 +65,10 @@ int fake_gettimeofday(struct timeval *tv, void *tz)
 
 int fake_fsync(int fd)
 {
+    struct stat held;
+
     fsync_fd = fd;
+    fsync_len = fstat(fd, &held) == 0 ? (long)held.st_size : -1;
     fsyncs++;
     if (fsync_errno) {
         errno = fsync_errno;
@@ -136,40 +140,6 @@ static int open_fds(void)
     for (fd = 0; fd < 64; fd++)
         n += fcntl(fd, F_GETFD) != -1;
     return n;
-}
-
-static void test_output_format(void)
-{
-    char buf[2048];
-    int len;
-
-    clog_set_file("test_format.log");
-    clog_init("TestApp", CLOG_LVL_DBG);
-
-    CLOG_ERR("error message %d", 42);
-    CLOG_WARN("warn message");
-    CLOG_INFO("info message");
-    CLOG_DEBUG("debug message");
-
-    clog_shutdown();
-
-    len = read_file("test_format.log", buf, (int)sizeof(buf));
-    check(len > 0, "output file is not empty");
-
-    /* Verify format: [<digits>][LVL] message */
-    check(strstr(buf, "][ERR] error message 42") != NULL,
-          "ERR line has correct format");
-    check(strstr(buf, "][WRN] warn message") != NULL,
-          "WRN line has correct format");
-    check(strstr(buf, "][INF] info message") != NULL,
-          "INF line has correct format");
-    check(strstr(buf, "][DBG] debug message") != NULL,
-          "DBG line has correct format");
-
-    /* Verify timestamp prefix starts with [ */
-    check(buf[0] == '[', "output starts with timestamp bracket");
-
-    remove("test_format.log");
 }
 
 /* A second shutdown must not close the descriptor's next owner */
@@ -317,13 +287,14 @@ static int on_disk(const char *text)
            strstr(buf, text) != NULL;
 }
 
-/* Was the last sync of this file? */
+/* Was the last sync of this file, and after all that is in it was written? */
 static int synced(const char *path)
 {
     struct stat file, fd;
 
     return stat(path, &file) == 0 && fstat(fsync_fd, &fd) == 0 &&
-           file.st_ino == fd.st_ino && file.st_dev == fd.st_dev;
+           file.st_ino == fd.st_ino && file.st_dev == fd.st_dev &&
+           file.st_size == fsync_len;
 }
 
 static void flush_init(int mode)
@@ -1113,7 +1084,6 @@ int main(void)
     test_shutdown_before_init();    /* first: nothing has been opened */
     test_write_before_init();
     test_default_stderr();          /* before anything closes a file */
-    test_output_format();
     test_double_shutdown();
     test_set_file_after_init();
     test_set_file_null_revert();

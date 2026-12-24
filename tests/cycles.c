@@ -15,13 +15,31 @@
 static unsigned sWrites, sSeeks, sFlushes, sVolFlushes, sEmpty;
 static unsigned long sTicks;
 
-/* What newlib's printf names and a line of text never calls: the simulator
-   stops with "trap" if one is. */
+/* The heap that newlib's printf takes for a %f, and counts here */
+static char sHeap[4096];
+static unsigned sHeapUsed;
+struct _reent;
+void *_malloc_r(struct _reent *r, size_t n);
+void *_calloc_r(struct _reent *r, size_t n, size_t each);
+void _free_r(struct _reent *r, void *p);
+void *_malloc_r(struct _reent *r, size_t n)
+{
+    char *p = sHeap + sHeapUsed;
+    (void)r;
+    sHeapUsed += (unsigned)((n + 3) & ~(size_t)3);
+    return sHeapUsed <= sizeof(sHeap) ? p : NULL;
+}
+void *_calloc_r(struct _reent *r, size_t n, size_t each)
+{ return _malloc_r(r, n * each); }      /* a static is all zeros */
+void _free_r(struct _reent *r, void *p) { (void)r; (void)p; }
+
+/* What it names besides and a line of text never calls: the simulator stops
+   with "trap" if one is. */
 __asm__(".text\n"
-        ".globl _malloc_r, _calloc_r, _realloc_r, _free_r, _read_r, _write_r\n"
+        ".globl _realloc_r, _read_r, _write_r\n"
         ".globl _lseek_r, _close_r, _exit, _getpid_r, _kill_r\n"
         ".globl _fstat_r, _isatty_r\n"
-        "_malloc_r: _calloc_r: _realloc_r: _free_r: _read_r: _write_r:\n"
+        "_realloc_r: _read_r: _write_r:\n"
         "_lseek_r: _close_r: _exit: _getpid_r: _kill_r:\n"
         "_fstat_r: _isatty_r: trap #15\n");
 
@@ -55,7 +73,7 @@ static void Figure(const char *name, unsigned v)
 #define COST(name, call) \
     do { \
         unsigned from; \
-        sWrites = sSeeks = sFlushes = sVolFlushes = 0; \
+        sWrites = sSeeks = sFlushes = sVolFlushes = sHeapUsed = 0; \
         from = (unsigned)Ask(3, 0); \
         call; \
         from = (unsigned)Ask(3, 0) - from - sEmpty; \
@@ -67,6 +85,8 @@ static void Figure(const char *name, unsigned v)
             Figure(", PBFlushFile ", sFlushes); \
             Figure(", FlushVol ", sVolFlushes); \
         } \
+        if (sHeapUsed) \
+            Figure(", heap bytes ", sHeapUsed); \
         Say("\n"); \
     } while (0)
 
@@ -104,6 +124,7 @@ void Sim_Main(int a, int b)
     COST("%ld", CLOG_WARN("board %ld", board));
     COST("%s", CLOG_WARN("player %s", kName));
     COST("%ld and %s", CLOG_WARN("board %ld of %s", board, kName));
+    COST("%.1f", CLOG_WARN("speed %.1f", 12.5));
     clog_set_stamp("00012345 PearX ");
     COST("short text with a stamp", CLOG_WARN("turn over"));
     clog_set_stamp(NULL);

@@ -23,8 +23,8 @@ cmake -S . -B build-68k -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/m68k-app
 cmake --build build-68k && ctest --test-dir build-68k --output-on-failure
 ```
 
-The size is what a program carries for `clog_mac.c`: 2592 bytes of code, 4 of
-data and 432 of bss. The speed work took the code from 2159 to 2534; then 46
+The size is what a program carries for `clog_mac.c` at `-O2` over the test's own
+headers: 2592 bytes of code, 4 of data and 432 of bss. The speed work took the code from 2159 to 2534; then 46
 bytes went to checking that the run mark was written whole and to keeping the
 plain text when `vsnprintf` fails, and 12 to choosing the flush before a
 lost-line report, which also saves a few cycles.
@@ -81,7 +81,8 @@ but a program of the owner's that is not on this machine calls it.
   on a POSIX log that cannot be read starts on a line of its own, and on a Mac
   `clog_init` fails if the run's mark is cut short; a project that adds clog
   gets no `-Werror` from it.
-  On POSIX, a clock set back no longer holds the time at 0.
+  On POSIX, a clock set back no longer holds the time at 0. A plain
+  `set(CLOG_MIN_LEVEL 2)` in the project that adds clog counts at the first configure.
 - v1.6.1: a run appended after a cut line starts on a line of its own; smaller on a Mac;
   no library in the release any more, only the sources
 - v1.6.0: default Mac log name `<app_name> Log`;

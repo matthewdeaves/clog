@@ -28,6 +28,8 @@ static int g_creates;
 static OSErr g_vref_err, g_info_err, g_geteof_err, g_read_err, g_close_err;
 /* What the last flushes were given */
 static short g_flushed_ref, g_flushed_vol;
+/* What a crash would lose: each step takes only what the one before it left */
+static enum { ON_DISK, IN_CATALOGUE, IN_FILE_BUFFER } g_pending;
 /* A locked file opens, but read-only: writing and SetEOF fail */
 static int g_locked;
 /* While positive, a write takes only this many bytes and reports g_short_err */
@@ -81,7 +83,7 @@ OSErr HOpenDF(short v, long d, const unsigned char *n, char p, short *ref)
 OSErr HGetFInfo(short v, long d, const unsigned char *n, FInfo *info)
 { return d ? ioErr : GetFInfo(n, v, info); }
 OSErr FSClose(short ref)
-{ (void)ref; g_open--; return g_close_err; }
+{ (void)ref; g_open--; g_pending = IN_CATALOGUE; return g_close_err; }
 OSErr SetFPos(short ref, short mode, long off)
 {
     long pos = (mode == fsFromLEOF) ? g_len + off : off;
@@ -124,13 +126,26 @@ OSErr SetEOF(short ref, long eof)
     return noErr;
 }
 OSErr FlushVol(const unsigned char *n, short v)
-{ (void)n; g_flushed_vol = v; g_vol_flushes++; return g_vol_err; }
+{
+    (void)n;
+    g_flushed_vol = v;
+    g_vol_flushes++;
+    if (g_pending == IN_CATALOGUE)
+        g_pending = ON_DISK;
+    return g_vol_err;
+}
 OSErr PBFlushFileSync(ParamBlockRec *pb)
-{ g_flushed_ref = pb->ioParam.ioRefNum; g_flushes++; return g_flush_err; }
+{
+    g_flushed_ref = pb->ioParam.ioRefNum;
+    g_flushes++;
+    g_pending = IN_CATALOGUE;
+    return g_flush_err;
+}
 OSErr FSWrite(short ref, long *count, const void *buf)
 {
     (void)ref;
     g_writes++;
+    g_pending = IN_FILE_BUFFER;
     if (g_locked) { *count = 0; return fLckdErr; }
     if (g_pos < 0) { *count = 0; return posErr; }
     if (g_write_err) { *count = 0; return g_write_err; }
@@ -466,11 +481,13 @@ static void test_flush_modes(void)
         check(g_vol_flushes - vol == i * 2,
               i ? "and the volume with each" : "nor the volume");
         if (i)
-            check(g_flushed_ref == REF && g_flushed_vol == VOLUME,
-                  "the log's file, on the log's volume");
+            check(g_flushed_ref == REF && g_flushed_vol == VOLUME &&
+                  g_pending == ON_DISK,
+                  "the log's file, then the log's volume");
         g_flushed_vol = 0;
         clog_shutdown();
-        check(g_flushed_vol == VOLUME, "shutdown flushes the log's volume");
+        check(g_flushed_vol == VOLUME && g_pending == ON_DISK,
+              "shutdown flushes the log's volume, after the close");
         check(g_vol_flushes - vol == i * 2 + 1,
               "shutdown flushes the volume");
     }

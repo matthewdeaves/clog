@@ -35,16 +35,22 @@ if(NOT TARGET clog)
     target_include_directories(clog PUBLIC include)
 endif()
 
-# Compile levels above this out of clog's users (empty keeps all four).
-# A release build passes -DCLOG_MIN_LEVEL=2: warnings and errors only, so
-# the rest costs neither code, strings nor disk writes.
-set(CLOG_MIN_LEVEL "" CACHE STRING "Highest log level compiled in (1-4)")
+# Compile levels less severe than this out of clog's users (empty keeps all
+# four).  A release build passes -DCLOG_MIN_LEVEL=2: warnings and errors only,
+# so the rest costs neither code, strings nor disk writes.
+# A plain set() in the project that adds clog counts too: without the question,
+# CMake's rules of 3.10 let the first configure throw it away.
+if(NOT DEFINED CLOG_MIN_LEVEL)
+    set(CLOG_MIN_LEVEL "" CACHE STRING "Least severe level compiled in (1-4)")
+endif()
 if(NOT CLOG_MIN_LEVEL STREQUAL "")
     target_compile_definitions(clog PUBLIC CLOG_MIN_LEVEL=${CLOG_MIN_LEVEL})
 endif()
 
 # Test executable (POSIX only)
-option(CLOG_BUILD_TESTS "Build clog test applications" ON)
+if(NOT DEFINED CLOG_BUILD_TESTS)
+    option(CLOG_BUILD_TESTS "Build clog test applications" ON)
+endif()
 if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
    AND NOT CMAKE_SYSTEM_NAME MATCHES "Retro68|RetroPPC|RetroCarbon")
     enable_testing()
@@ -83,6 +89,14 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
              --build-generator ${CMAKE_GENERATOR}
              --build-options -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
                              -DCLOG_MIN_LEVEL=2 -DCLOG_BUILD_TESTS=OFF
+             --test-command consumer)
+    # The same, the level given by a plain set() in the project's own file
+    add_test(NAME test_consumer_set COMMAND ${CMAKE_CTEST_COMMAND}
+             --build-and-test ${CMAKE_CURRENT_SOURCE_DIR}/tests/consumer
+                              ${CMAKE_CURRENT_BINARY_DIR}/consumer_set
+             --build-generator ${CMAKE_GENERATOR}
+             --build-options -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
+                             -DCONSUMER_SETS=ON
              --test-command consumer)
 
     # The same for a C++-only project, where a C++ compiler is there

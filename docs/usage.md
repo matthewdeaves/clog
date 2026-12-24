@@ -69,8 +69,8 @@ path, such as one in `Library/Logs` in the user's home folder.
 
 Launching your program again replaces the last log. To keep earlier runs, call
 `clog_set_append(1)` before `clog_init`; each run then starts with a line like
-`--- new run: MyApp ---`, the run mark. If a POSIX file may be written but not
-read, an empty line may come before it. With no file set, a Classic Mac names the
+`--- new run: MyApp ---`, the run mark. If a file on POSIX (Linux, macOS)
+may be written but not read, an empty line may come before it. With no file set, a Classic Mac names the
 log `<app_name> Log`, the name cut to 27 characters.
 
 A Classic Mac build writes a file of type `TEXT`, creator `CLog`, whose
@@ -223,7 +223,9 @@ game's tick in the record if you need when each thing happened. With
 
 ## Memory
 
-clog takes no heap of its own (on POSIX, stdio may). The only sizeable static is
+clog takes no heap of its own, but the C library may: stdio on POSIX, and Retro68's
+`vsnprintf` for a `%f`, `%e` or `%g`. On a 68000 such a number also costs about 11
+ms, 14 times plain text, so log a whole number (tenths, say) instead. The only sizeable static is
 the line buffer: 256 bytes on POSIX, 384 on a Classic Mac. So a line, stamp and
 prefix included, holds at most 255 characters on POSIX and 383 on a Classic Mac, plus
 its line ending; a longer one is cut without a mark. On a 68000, clog's own
@@ -238,21 +240,27 @@ so on a slow Mac a line without a `%` is much the cheapest
 ## Building for Classic Mac
 
 You need [Retro68](https://github.com/autc04/Retro68). Run these from the clog
-folder; each leaves a `libclog.a` in its build folder.
+folder; each leaves a `libclog.a` in its build folder. `MinSizeRel` builds for size
+(`-Os`) and `Release` for speed; with no build type the compiler does not optimise,
+and a log call costs a 68000 about 40 % more. A project that adds clog with
+`add_subdirectory` gives it its own build type.
 
 ```bash
 TC=${RETRO68_TOOLCHAIN:-$HOME/Retro68-build/toolchain}
 
 # 68k
-cmake -S . -B build-68k -DCMAKE_TOOLCHAIN_FILE=$TC/m68k-apple-macos/cmake/retro68.toolchain.cmake
+cmake -S . -B build-68k -DCMAKE_BUILD_TYPE=MinSizeRel \
+  -DCMAKE_TOOLCHAIN_FILE=$TC/m68k-apple-macos/cmake/retro68.toolchain.cmake
 cmake --build build-68k
 
 # PowerPC
-cmake -S . -B build-ppc -DCMAKE_TOOLCHAIN_FILE=$TC/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+cmake -S . -B build-ppc -DCMAKE_BUILD_TYPE=MinSizeRel \
+  -DCMAKE_TOOLCHAIN_FILE=$TC/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
 cmake --build build-ppc
 
 # Carbon (PowerPC, Mac OS X)
-cmake -S . -B build-carbon -DCMAKE_TOOLCHAIN_FILE=$TC/powerpc-apple-macos/cmake/retrocarbon.toolchain.cmake
+cmake -S . -B build-carbon -DCMAKE_BUILD_TYPE=MinSizeRel \
+  -DCMAKE_TOOLCHAIN_FILE=$TC/powerpc-apple-macos/cmake/retrocarbon.toolchain.cmake
 cmake --build build-carbon
 ```
 

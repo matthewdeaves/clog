@@ -21,9 +21,9 @@ typedef enum {
 #define CLOG_FLUSH_ALL    1  /* Flush to disk after every write */
 #define CLOG_FLUSH_ERRORS 2  /* Flush to disk for ERR and WARN only */
 
-/* Returns 0, or -1 if the file cannot be opened or set up: check, as log calls
- * then do nothing.  Shuts down an open log first, even if app_name is NULL (-1).
- * Replaces the last log; clog_set_append(1) keeps it and adds a run mark.
+/* Drops lines less severe than level.  Returns 0, or -1 if the file cannot be
+ * opened or set up: check, as log calls then do nothing.  Shuts down an open log
+ * first, even if app_name is NULL (-1).  Replaces the last log.
  * Classic Mac: default "<app_name> Log"; a file not TEXT is refused. */
 int         clog_init(const char *app_name, ClogLevel level);
 /* Closes the file: call before you quit.  On POSIX, stderr says if its end may
@@ -34,7 +34,7 @@ void        clog_shutdown(void);
  * does for an unknown mode.  clog_set_file keeps the pointer, which must stay
  * valid for every later clog_init; NULL is the default (POSIX: stderr). */
 int         clog_set_file(const char *filename);
-int         clog_set_append(int enable);
+int         clog_set_append(int enable);  /* 1: keep the log, add a run mark */
 int         clog_set_flush(int mode);
 
 /* Change the level while running: 0, or -1 and no effect before clog_init */
@@ -63,9 +63,9 @@ void        clog_write(ClogLevel level, const char *fmt, ...)
 #endif
                 ;
 
-/* CLOG_STRIP (which wins) empties all four macros, CLOG_MIN_LEVEL=N those above
- * N.  They are variadic: quiet -pedantic, on GCC 3.0 to 4.5 (no push and pop)
- * by making this a system header. */
+/* CLOG_STRIP (which wins) empties all four macros, CLOG_MIN_LEVEL=N those less
+ * severe than N.  They are variadic: quiet -pedantic, on GCC 3.0 to 4.5 (no
+ * push and pop) by making this a system header. */
 #if defined(__clang__) || (defined(__GNUC__) && \
     (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6)))
 #define CLOG_HAS_DIAG_PUSH

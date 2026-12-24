@@ -97,8 +97,8 @@ For old Macs, see [building for Classic Mac](docs/usage.md#building-for-classic-
 - On a Classic Mac every line written is a File Manager call, so think about
   [release builds](docs/usage.md#release-builds).
 - On a 68000 a log call costs about 0.8 ms for plain text, 2.5 ms with a `%ld`
-  and 0.02 ms below the level, before the disk (simulated:
-  [figures](tests/cycles.txt)); a level compiled out costs nothing.
+  and 0.02 ms if it is less severe than the level, before the disk (simulated, built
+  with `-O2`: [figures](tests/cycles.txt)); a level compiled out costs nothing.
 
 ## Used by
 

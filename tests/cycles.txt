@@ -5,6 +5,7 @@ short text: 6180, SetFPos 1, FSWrite 1, PBFlushFile 0, FlushVol 0
 %ld: 19998, SetFPos 1, FSWrite 1, PBFlushFile 0, FlushVol 0
 %s: 10194, SetFPos 1, FSWrite 1, PBFlushFile 0, FlushVol 0
 %ld and %s: 24004, SetFPos 1, FSWrite 1, PBFlushFile 0, FlushVol 0
+%.1f: 88108, SetFPos 1, FSWrite 1, PBFlushFile 0, FlushVol 0, heap bytes 184
 short text with a stamp: 6896, SetFPos 1, FSWrite 1, PBFlushFile 0, FlushVol 0
 short text with a sink that does nothing: 6290, SetFPos 1, FSWrite 1, PBFlushFile 0, FlushVol 0
 an error, errors flushed: 6486, SetFPos 1, FSWrite 1, PBFlushFile 1, FlushVol 1
