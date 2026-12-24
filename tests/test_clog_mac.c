@@ -228,6 +228,12 @@ static void test_append(void)
     check(file_is("old\r--- new run: ABCDEFGHIJKLMNOPQRSTUVWXYZabcde ---\r"),
           "a name is cut to 31");
     existing_file('TEXT', "old\r");
+    g_short = 3;
+    g_short_writes = 1;
+    g_short_err = noErr;
+    check(clog_init("MacTest", CLOG_LVL_WARN) == -1 && g_open == 0,
+          "init fails when the run mark is cut short");
+    existing_file('TEXT', "old\r");
     g_geteof_err = ioErr;
     refused("init fails when append cannot read the length");
     g_geteof_err = noErr;

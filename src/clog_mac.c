@@ -49,7 +49,7 @@ static OSErr mark_run(const char *app_name)
 {
     char mark[64];
     char last = '\r';
-    long count = 1, size;
+    long count = 1, size, len;
     OSErr err;
 
     /* Was the last line cut?  On failure stop, or the mark would overwrite */
@@ -61,10 +61,11 @@ static OSErr mark_run(const char *app_name)
     }
     if (err != noErr)
         return err;
-    count = (long)snprintf(mark, sizeof(mark), CLOG_RUN_MARK,
-                           last == '\r' ? "" : "\r", app_name);
+    len = count = (long)snprintf(mark, sizeof(mark), CLOG_RUN_MARK,
+                                 last == '\r' ? "" : "\r", app_name);
     /* a locked file opens, read-only: this is where that shows */
-    return FSWrite(clog_state.ref_num, &count, mark);
+    err = FSWrite(clog_state.ref_num, &count, mark);
+    return err == noErr && count != len ? ioErr : err; /* as clog_port_put */
 }
 
 static int clog_port_open(const char *app_name)

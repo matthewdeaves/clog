@@ -88,15 +88,15 @@ tr '\r' '\n' < "MyApp Log"
 The levels appear as `ERR`, `WRN`, `INF` and `DBG`, so to find warnings, use
 `grep -F '[WRN]'`.
 
-A line counted as lost may still reach the file, when only the requested flush
-failed.
-
 `[WRN] clog: lines lost: 3` means that lines before it could not be written, usually
-because the disk was full. On a Classic Mac, or with `CLOG_FLUSH_ALL`, there were
-three; on Linux and macOS without flushing there can be hundreds more, as they are
-written many at a time and lost together. There a program may also end with
+because the disk was full, though a line counted as lost may still be in the file,
+when only the requested flush failed. On a Classic Mac, or with `CLOG_FLUSH_ALL`,
+there were three; on Linux and macOS without flushing there can be hundreds more, as
+they are written many at a time and lost together. There a program may also end with
 `clog: the end of the log may be missing` on stderr: the last lines may not be in the
-file.
+file. A Classic Mac whose disk stays full ends its log without a sign. The report
+itself is not flushed to disk on its own, only with a later flushed line or when the
+log is closed, so a crash soon after it can take it.
 
 clog ends each line itself and writes your text as it is, so leave `\n` out of the
 message: at its end it gives a blank line, or a stray character in a Classic Mac log.
@@ -130,7 +130,7 @@ talks:
 ```c
 static void my_sink(const char *msg, int len, void *user_data)
 {
-    static char out[385];            /* the longest line, and the newline */
+    static char out[384];            /* 383 at most, and the newline */
 
     memcpy(out, msg, (size_t)len);   /* from <string.h> */
     out[len] = '\n';
@@ -210,7 +210,8 @@ static void tell_past(void)
 
 Call `note("seam", board)` in play and `tell_past()` after the `CLOG_ERR` that
 says what went wrong. The lines carry the time at which they are told; keep your
-game's tick in the record if you need when each thing happened.
+game's tick in the record if you need when each thing happened. With
+`CLOG_FLUSH_ERRORS` each of the 60 is flushed to disk, so a slow Mac pauses.
 
 ## Memory
 

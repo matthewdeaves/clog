@@ -193,9 +193,12 @@ endif()
 set(GAMEKIT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../gamekit" CACHE PATH
     "A GameKit checkout, for its 68000 simulator")
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR AND CLOG_BUILD_TESTS
-   AND CMAKE_SYSTEM_NAME STREQUAL "Retro68"
-   AND EXISTS ${GAMEKIT_DIR}/tools/sim68k/sim.c)
-    include(tests/cycles.cmake)
+   AND CMAKE_SYSTEM_NAME STREQUAL "Retro68")
+    if(EXISTS ${GAMEKIT_DIR}/tools/sim68k/sim.c)
+        include(tests/cycles.cmake)
+    else()
+        message(STATUS "No GameKit at ${GAMEKIT_DIR}: the cycles test is left out")
+    endif()
 endif()
 
 # cmake --build <dir> --target health: the 600 lines, function sizes (lizard),

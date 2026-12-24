@@ -51,6 +51,10 @@ Mac's `mark_run`), or `mull-ignore` on the line, where the behaviour is the
 same. What Mull cannot make, the build guards: a lost `va_end` (clang-tidy) and
 the line buffer on the stack (68k).
 
+Before a release, run the cycles test too (the command is under "What a log call
+costs a 68000" above): CI has no GameKit, and a build without it leaves the test
+out with a STATUS line.
+
 Cross-compiling for 68k, PPC and Carbon: the commands are in
 [docs/usage.md](docs/usage.md#building-for-classic-mac), and only there.
 
@@ -64,10 +68,10 @@ but a program of the owner's that is not on this machine calls it.
 
 ## Recent Changes
 
-- Unreleased: a line costs a 68000 a quarter to a half (prefix by hand, text
-  before the first `%` not formatted).
-- v1.7.0: `clog_set_stamp`; an appended run on a POSIX log that cannot be read
-  starts on a line of its own.
+- v1.7.0: `clog_set_stamp`; a line costs a 68000 a fifth to just over half of
+  what it did (prefix by hand, text before the first `%` not formatted); an appended run
+  on a POSIX log that cannot be read starts on a line of its own, and on a Mac
+  `clog_init` fails if the run's mark is cut short.
 - v1.6.1: a run appended after a cut line starts on a line of its own; smaller on a Mac;
   no library in the release any more, only the sources
 - v1.6.0: default Mac log name `<app_name> Log`;

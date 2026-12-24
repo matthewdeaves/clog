@@ -1047,8 +1047,8 @@ static void test_unformattable(void)
     clog_shutdown();
 
     read_file("test_bad.log", buf, (int)sizeof(buf));
-    check(strcmp(buf, "[       0][ERR] \n") == 0 && sink_exact,
-          "a message that cannot be formatted leaves the prefix");
+    check(strcmp(buf, "[       0][ERR] abc \n") == 0 && sink_exact,
+          "a message that cannot be formatted leaves the text before");
     remove("test_bad.log");
 }
 

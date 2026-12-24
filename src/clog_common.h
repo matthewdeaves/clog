@@ -25,6 +25,7 @@ static const char *clog_stamp = "";     /* before each line */
 
 /* How far a line must get: handed over, out of the library's buffer, on disk */
 enum { CLOG_PUT_PLAIN, CLOG_PUT_CHECK, CLOG_PUT_DISK };
+enum { PREFIX_MAX = 59 };       /* characters: clog_prefix writes no more */
 
 /* The backend.  port_open also marks a new run and starts the clock.  All that
    can fail return 0 or -1, setting clog_cfg.torn if part of a line is out. */
@@ -82,13 +83,12 @@ void clog_set_network_sink(ClogNetworkSink fn, void *user_data)
 }
 
 /* "stamp[%8lu][TAG] " by hand (snprintf cost a 68000 more than the line), tag
-   being "][TAG] ".  At most 59 characters, no NUL: returns how many. */
+   being "][TAG] ".  No NUL: returns how many. */
 static int clog_prefix(char *to, unsigned long ms, const char *tag)
 {
     char digits[20];                    /* a 64-bit long's */
-    char *d = digits + sizeof(digits);
+    char *d = digits + sizeof(digits), *p = to;
     const char *s;
-    char *p = to;
 
     for (s = clog_stamp; *s != '\0' && p < to + 31; s++)
         *p++ = *s;
@@ -112,7 +112,7 @@ static int clog_prefix(char *to, unsigned long ms, const char *tag)
 static void clog_report_lost(unsigned long ms)
 {
     /* a line ending, the prefix, the words and an int's 11 */
-    char line[1 + 59 + sizeof("clog: lines lost: " CLOG_EOL) + 11];
+    char line[1 + PREFIX_MAX + sizeof("clog: lines lost: " CLOG_EOL) + 11];
     int len = 0;
 
     if (clog_cfg.torn)                  /* end the line that was cut */
@@ -156,7 +156,7 @@ void clog_shutdown(void)
 }
 
 /* The message, cut to room - 1: returns its length.  The text before the first
-   % is copied, as vsnprintf is dear on a 68000. */
+   % is copied, as vsnprintf is dear on a 68000, and stays if that fails. */
 static int clog_body(char *to, int room, const char *fmt, va_list ap)
 {
     const char *s;
@@ -168,7 +168,7 @@ static int clog_body(char *to, int room, const char *fmt, va_list ap)
     if (*s != '%')
         return body;
     rest = vsnprintf(to, (size_t)room, s, ap);
-    return rest < 0 ? 0 : body + (rest < room ? rest : room - 1);
+    return rest < 0 ? body : body + (rest < room ? rest : room - 1);  /* mull-ignore: cxx_lt_to_le, same */
 }
 
 void clog_write(ClogLevel level, const char *fmt, ...)
@@ -186,7 +186,7 @@ void clog_write(ClogLevel level, const char *fmt, ...)
     in_write = 1;
     ms = clog_port_ms();
 
-    /* the prefix is at most 59 characters, so it always fits */
+    /* the prefix is at most PREFIX_MAX, so it always fits */
     len = clog_prefix(buf, ms,
                       tags[(unsigned)level <= CLOG_LVL_DEBUG ? level : 0]);
     va_start(ap, fmt);
@@ -200,14 +200,13 @@ void clog_write(ClogLevel level, const char *fmt, ...)
 
     /* and it may have shut the log down */
     if (clog_cfg.initialized) {
-        int how;
+        int how = clog_cfg.flush_mode == CLOG_FLUSH_ALL ||
+                  (clog_cfg.flush_mode == CLOG_FLUSH_ERRORS &&
+                   level <= CLOG_LVL_WARN) ? CLOG_PUT_DISK : CLOG_PUT_PLAIN;
 
         if (clog_cfg.lost)
             clog_report_lost(ms);
         buf[len++] = CLOG_EOL[0];       /* where the NUL was */
-        how = clog_cfg.flush_mode == CLOG_FLUSH_ALL ||
-              (clog_cfg.flush_mode == CLOG_FLUSH_ERRORS &&
-               level <= CLOG_LVL_WARN) ? CLOG_PUT_DISK : CLOG_PUT_PLAIN;
         if (clog_port_put(buf, len, how) != 0)
             clog_cfg.lost++;
     }
