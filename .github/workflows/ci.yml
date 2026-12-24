@@ -40,7 +40,7 @@ jobs:
             image: debian/eol@sha256:a196c9897d10409c0616491ed0e5f1282d9fa708fddd53422c7b554f9003c528
           - suite: sarge
             cc: gcc-3.3
-            flags: -std=c89 -pedantic
+            flags: -std=c89 -pedantic-errors
             image: debian/eol@sha256:9bcda9a444c06d72061b7a71ec454034551d043abc2af2bfa5be583455865638
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
