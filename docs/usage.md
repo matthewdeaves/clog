@@ -45,29 +45,18 @@ creates an empty log:
 #endif
 ```
 
-## Calls and levels
-
-The `CLOG_` macros need C99 or GNU variadic macros; the rest of clog is C89.
-`CLOG_DEBUG` logs at `CLOG_LVL_DEBUG` (`CLOG_LVL_DBG` is the same level).
-Anything logged before `clog_init` is dropped. The line ending is added for you,
-so leave `\n` off your messages. `clog_set_level` changes the level while the log
-is open; before `clog_init` it returns -1 and does nothing.
-
 ## The log file
 
 ```c
 clog_set_file("debug.log");   /* before clog_init */
 ```
 
-Without this, POSIX systems write to stderr, and a Classic Mac writes to
-`<app_name> Log` in the default folder (normally the folder the application is
-in). The `app_name` you gave `clog_init` is cut to 27 characters there, so that
-the name fits the 31 a Mac allows. `clog_init` returns -1 for a locked file, and
-for an existing file whose type is not `TEXT`.
+A Classic Mac puts a file you have not given a path in the default folder
+(normally the folder the application is in). `clog_init` returns -1 for a locked
+file.
 
-Each run replaces the file. To keep earlier runs, call `clog_set_append(1)`
-before `clog_init`; each run then starts with a line like
-`--- new run: MyApp ---`.
+When you keep earlier runs with `clog_set_append(1)`, each run starts with a
+line like `--- new run: MyApp ---`.
 
 On a Mac the file has type `TEXT`, creator `CLog` and Mac line endings. No
 application owns that creator, so double-clicking may not open it: drag it onto
@@ -90,17 +79,11 @@ clog_set_flush(CLOG_FLUSH_ERRORS);  /* before clog_init */
 | `CLOG_FLUSH_ALL` | also `PBFlushFileSync` and `FlushVol` for every line | also `fflush` and `fsync` for every line |
 | `CLOG_FLUSH_ERRORS` | the same, for ERR and WARN | the same, for ERR and WARN |
 
-## Lost lines
-
-A line that cannot be written (a full disk, say) is lost. clog counts these and,
-before the next line it can write, adds `[...][WRN] clog: lines lost: 2`. On
-POSIX without flushing, stdio buffers lines, so the count can be low. The network
-function still gets every line that passes the level.
-
 ## Reading a log over the network
 
-clog does no networking. It can hand each line to a function of yours, which
-sends it however your program already talks:
+clog does no networking. It can hand each line that passes the level to a
+function of yours, the network sink, which sends it however your program already
+talks:
 
 ```c
 static void my_sink(const char *msg, int len, void *user_data)
@@ -122,8 +105,7 @@ On the other computer, run anything that prints what arrives. For UDP on port
 socat -u UDP-RECV:7356,reuseaddr -
 ```
 
-The rules for the function are in `clog.h`. A line has no ending of its own, and
-`socat` needs the newline added above.
+The rules for the network sink are in `clog.h`.
 
 ## Memory
 

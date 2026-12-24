@@ -15,7 +15,7 @@ If you discover a security vulnerability in clog, please report it responsibly.
 Instead, please use GitHub's private vulnerability reporting feature:
 
 1. Go to https://github.com/matthewdeaves/clog/security/advisories
-2. Click "New draft security advisory"
+2. Click "Report a vulnerability"
 3. Fill in the details of the vulnerability
 
 You can expect an initial response within 72 hours.

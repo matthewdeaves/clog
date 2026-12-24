@@ -37,12 +37,12 @@ and anything logged before `clog_init` is dropped.
 
 | Computer | Output |
 |---|---|
-| Classic Mac (68k and PowerPC) | A text file: the one you name, or `<your app> Log` |
-| Linux, macOS, Mac OS X | stderr, or a file you name |
+| Classic Mac and Carbon builds (68k and PowerPC, also on Mac OS X) | A text file: the one you name, or `<your app> Log` |
+| Linux, macOS and native Mac OS X builds | stderr, or a file you name |
 
-You can also send each line to a function of your own, for example to read a
-Mac's log over the network. [docs/usage.md](docs/usage.md) covers that, finding
-and opening the log on a Mac, flushing, appending and release builds.
+You can also send each line to a function of your own (the network sink), to
+read a Mac's log over the network. [docs/usage.md](docs/usage.md) covers that,
+finding and opening the log on a Mac, flushing, appending and release builds.
 
 ## Add it to your project
 
@@ -64,7 +64,9 @@ These pages describe some things newer than 1.5.1, the version pinned above.
 1.5.1 names the default Mac log after the app alone, so there the example needs
 `clog_set_file("MyApp Log")` before `clog_init`. It also lacks `CLOG_LVL_DEBUG`,
 the lost-line report, the line between appended runs, padded timestamps and the
-`CLOG_MIN_LEVEL` check, and its `clog_set_level` returns nothing.
+`CLOG_MIN_LEVEL` check, and its `clog_set_level` returns nothing. On a Classic
+Mac its `clog_init` returns 0 for a locked file and then logs nothing. It still
+has `clog_level_name`, which has since been removed.
 
 Have a local copy? Use `add_subdirectory(path/to/clog)` in place of the
 `FetchContent` lines.
@@ -79,6 +81,12 @@ mkdir -p build && cd build && cmake .. && make && ctest --output-on-failure
 ```
 
 For old Macs, see [building for Classic Mac](docs/usage.md#building-for-classic-mac).
+
+CI builds and tests on Ubuntu and macOS with their current compilers, and on
+Linux with GCC 2.95 and 3.3, and cross-compiles for 68k, PowerPC and Carbon with
+Retro68. It does not run anything on a Mac or an emulator, or build with Apple's
+own GCC. GCC 2.95 takes the `CLOG_` macros only in its default GNU mode, not
+with `-std=c89`.
 
 ## Good to know
 
