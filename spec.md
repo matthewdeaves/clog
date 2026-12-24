@@ -1,5 +1,8 @@
 # clog Specification
 
+> History: the design as first written. It no longer matches the code. For how
+> clog behaves now, read `include/clog.h` and `docs/usage.md` at the root of the repository.
+
 ## 1. Public API
 
 ### Types
@@ -140,7 +143,6 @@ Timestamp is milliseconds since `clog_init`. Level is 3-char abbreviation: `ERR`
 - Registers a callback that receives each formatted log line
 - Called after formatting but before file write
 - Pass NULL to disable
-- Used by PeerTalk to bridge clog output to its debug broadcast channel
 
 ### Shutdown
 

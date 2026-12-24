@@ -1,6 +1,6 @@
 /*
  * test_clog_mac.c -- the Mac backend on the build host, over a fake File
- * Manager that counts the disk work each call costs.
+ * Manager that counts the disk work each call costs and can fail any call.
  */
 
 #include "clog.h"
@@ -12,68 +12,138 @@
 #include <Files.h>
 #include <Timer.h>
 
-/* The fake volume holds one file */
+/* The fake volume holds one file.  It is not the default volume (0). */
+#define REF    77           /* the file's reference number */
+#define VOLUME (-3)
 static char g_file[4096];
 static long g_len, g_pos;
 static int g_exists;
-static OSType g_type;
-static int g_writes, g_flushes;
+static OSType g_type, g_creator;
+static int g_writes, g_flushes, g_open, g_vol_flushes;
+static unsigned char g_name[256];   /* last name created, a Pascal string */
+/* Errors the next calls return (noErr: none) */
+static OSErr g_create_err, g_open_err, g_write_err, g_seek_err, g_eof_err;
+static OSErr g_flush_err, g_vol_err;
+static int g_creates;
+static OSErr g_vref_err, g_info_err, g_geteof_err;
+/* What the last flushes were given */
+static short g_flushed_ref, g_flushed_vol;
+/* A locked file opens, but read-only: writing and SetEOF fail */
+static int g_locked;
+/* While positive, a write takes only this many bytes and reports g_short_err */
+static long g_short;
+static OSErr g_short_err;
+/* While positive, only that many writes are shortened */
+static int g_short_writes;
+/* ...after which the disk is full: every write fails */
+static int g_then_full;
 static int failures;
 static unsigned long g_ticks = 60;
 
 unsigned long TickCount(void) { return g_ticks; }
 OSErr Create(const unsigned char *n, short v, long c, long t)
 {
-    (void)n; (void)v; (void)c;
+    if (v) return ioErr;        /* the default folder, and no other */
+    memcpy(g_name, n, (size_t)n[0] + 1);
+    g_creates++;
+    if (g_create_err) return g_create_err;
     if (g_exists) return dupFNErr;
     g_exists = 1;
     g_type = (OSType)t;
+    g_creator = (OSType)c;
     g_len = 0;
     return noErr;
 }
 OSErr FSOpen(const unsigned char *n, short v, short *ref)
 {
-    (void)n; (void)v;
+    (void)n;
+    if (v) return ioErr;
+    if (g_open_err) return g_open_err;
     if (!g_exists) return fnfErr;
-    *ref = 1;
+    *ref = REF;
     g_pos = 0;
+    g_open++;
     return noErr;
 }
 OSErr GetFInfo(const unsigned char *n, short v, FInfo *info)
 {
-    (void)n; (void)v;
+    (void)n;
+    if (v) return ioErr;
+    if (g_info_err) return g_info_err;
     if (!g_exists) return fnfErr;
     info->fdType = g_type;
     return noErr;
 }
 OSErr HCreate(short v, long d, const unsigned char *n, long c, long t)
-{ (void)d; return Create(n, v, c, t); }
+{ return d ? ioErr : Create(n, v, c, t); }
 OSErr HOpenDF(short v, long d, const unsigned char *n, char p, short *ref)
-{ (void)d; (void)p; return FSOpen(n, v, ref); }
+{ return !d && p == fsRdWrPerm ? FSOpen(n, v, ref) : ioErr; }
 OSErr HGetFInfo(short v, long d, const unsigned char *n, FInfo *info)
-{ (void)d; return GetFInfo(n, v, info); }
-OSErr FSClose(short ref) { (void)ref; return noErr; }
+{ return d ? ioErr : GetFInfo(n, v, info); }
+OSErr FSClose(short ref) { (void)ref; g_open--; return noErr; }
 OSErr SetFPos(short ref, short mode, long off)
 {
+    long pos = (mode == fsFromLEOF) ? g_len + off : off;
     (void)ref;
-    g_pos = (mode == fsFromLEOF) ? g_len + off : off;
+    if (g_seek_err) return g_seek_err;
+    /* as seen on System 6: the mark is spoiled and the next write fails */
+    g_pos = pos;
+    return pos < 0 ? posErr : noErr;
+}
+OSErr GetEOF(short ref, long *eof)
+{
+    (void)ref;
+    if (g_geteof_err) return g_geteof_err;
+    *eof = g_len;
+    return noErr;
+}
+OSErr FSRead(short ref, long *count, void *buf)
+{
+    (void)ref;
+    if (g_pos + *count > g_len) { *count = 0; return eofErr; }
+    memcpy(buf, g_file + g_pos, (size_t)*count);
+    g_pos += *count;
+    return noErr;
+}
+OSErr GetVRefNum(short ref, short *vref)
+{
+    if (g_vref_err) return g_vref_err;
+    if (ref != REF) return rfNumErr;
+    *vref = VOLUME;
     return noErr;
 }
 OSErr SetEOF(short ref, long eof)
 {
     (void)ref;
+    if (g_locked) return fLckdErr;
+    if (g_eof_err) return g_eof_err;
     g_len = eof;
     if (g_pos > g_len) g_pos = g_len;
     return noErr;
 }
 OSErr FlushVol(const unsigned char *n, short v)
-{ (void)n; (void)v; return noErr; }
+{ (void)n; g_flushed_vol = v; g_vol_flushes++; return g_vol_err; }
 OSErr PBFlushFileSync(ParamBlockRec *pb)
-{ (void)pb; g_flushes++; return noErr; }
+{ g_flushed_ref = pb->ioParam.ioRefNum; g_flushes++; return g_flush_err; }
 OSErr FSWrite(short ref, long *count, const void *buf)
 {
     (void)ref;
     g_writes++;
+    if (g_locked) { *count = 0; return fLckdErr; }
+    if (g_pos < 0) { *count = 0; return posErr; }
+    if (g_write_err) { *count = 0; return g_write_err; }
+    if (g_short > 0 && g_short < *count) {
+        long n = g_short;
+        if (g_short_writes > 0 && --g_short_writes == 0) {
+            g_short = 0;
+            if (g_then_full)
+                g_write_err = ioErr;
+        }
+        *count = n;
+        memcpy(g_file + g_pos, buf, (size_t)n);
+        g_len = g_pos += n;
+        return g_short_err;
+    }
     if (g_pos + *count < (long)sizeof(g_file)) {
         memcpy(g_file + g_pos, buf, (size_t)*count);
         g_pos += *count;
@@ -103,7 +173,7 @@ static int file_is(const char *contents)
            memcmp(g_file, contents, (size_t)g_len) == 0;
 }
 
-/* The default log name is the app's own: never open a non-TEXT file */
+/* Never open a non-TEXT file, such as an application */
 static void test_existing_files(void)
 {
     existing_file('APPL', "CODE");
@@ -133,8 +203,106 @@ static void test_append(void)
     check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init in append mode");
     CLOG_ERR("new");
     clog_shutdown();
-    check(file_is("old log\r[0][ERR] new\r"), "append keeps the old log");
+    check(file_is("old log\r--- new run: MacTest ---\r[       0][ERR] new\r"),
+          "append keeps the old log and marks the new run");
+    existing_file('TEXT', "cut li");
+    clog_init("MacTest", CLOG_LVL_WARN);
+    clog_shutdown();
+    check(file_is("cut li\r--- new run: MacTest ---\r"),
+          "a cut last line is ended before the mark");
+    existing_file('TEXT', "x");
+    clog_init("MacTest", CLOG_LVL_WARN);
+    clog_shutdown();
+    check(file_is("x\r--- new run: MacTest ---\r"),
+          "even a line of one character");
+    existing_file('TEXT', "old\r");
+    g_geteof_err = ioErr;
+    clog_init("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij", CLOG_LVL_WARN);
+    g_geteof_err = noErr;
+    clog_shutdown();
+    check(file_is("old\r--- new run: ABCDEFGHIJKLMNOPQRSTUVWXYZabcde ---\r"),
+          "without a length it still appends; a name is cut to 31");
+
+    existing_file('TEXT', "");
+    check(clog_init("MacTest", CLOG_LVL_WARN) == 0,
+          "append mode takes an empty file");
+    clog_shutdown();
+    check(file_is("--- new run: MacTest ---\r"),
+          "an empty file gets no empty line");
     clog_set_append(0);
+}
+
+/* The report of lost lines can itself fail.  Each case starts from a new
+   log with one line written and one lost whole. */
+static void lose_one(void)
+{
+    existing_file('TEXT', "");
+    check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init to lose a line");
+    CLOG_ERR("first");
+    g_write_err = ioErr;
+    CLOG_ERR("lost");
+    g_write_err = noErr;
+}
+
+#define FIRST "[       0][ERR] first\r"
+#define KEPT  "[       0][ERR] kept\r"
+#define LOST1 "[       0][WRN] clog: lines lost: 1\r"
+#define LOST2 "[       0][WRN] clog: lines lost: 2\r"
+
+static void test_lost_report(void)
+{
+    /* MacTCP can move the file mark between writes */
+    existing_file('TEXT', "");
+    check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init for the report");
+    CLOG_ERR("first");
+    g_pos = 0;
+    CLOG_ERR("kept");
+    check(file_is(FIRST KEPT), "a line goes to the end of the file");
+    lose_one();
+    g_pos = 0;
+    CLOG_ERR("kept");
+    check(file_is(FIRST LOST1 KEPT), "and so does the report");
+
+    /* The disk takes part of the report and none of the line */
+    for (g_short_err = ioErr; ; g_short_err = noErr) {
+        lose_one();
+        g_short = 1;
+        g_short_writes = 1;
+        g_then_full = 1;
+        CLOG_ERR("lost");
+        g_then_full = 0;
+        g_write_err = noErr;
+        CLOG_ERR("kept");
+        check(file_is(FIRST "[\r" LOST2 KEPT),
+              "a cut report is repeated on a new line, with the count");
+        if (g_short_err == noErr)
+            break;
+    }
+
+    /* A report that got through ends the torn state */
+    lose_one();
+    g_short = 4;
+    g_short_writes = 1;
+    CLOG_ERR("kept");           /* the report is cut, the line is not */
+    CLOG_ERR("kept");           /* reported */
+    g_len = 0;
+    g_write_err = ioErr;
+    CLOG_ERR("lost");
+    g_write_err = noErr;
+    CLOG_ERR("kept");
+    check(file_is(LOST1 KEPT), "no empty line after a later loss");
+
+    /* and so does a new log */
+    g_short = 4;
+    g_short_writes = 1;
+    CLOG_ERR("cut");
+    clog_init("MacTest", CLOG_LVL_WARN);
+    g_write_err = ioErr;
+    CLOG_ERR("lost");
+    g_write_err = noErr;
+    CLOG_ERR("kept");
+    check(file_is(LOST1 KEPT), "a new log starts with nothing torn");
+    clog_shutdown();
 }
 
 /* ticks * 50 must not overflow (16.6 days, with the Mac's 32-bit long).
@@ -148,9 +316,314 @@ static void test_long_uptime(void)
     g_ticks += 3 * k + 2;
     CLOG_ERR("late");
     g_file[g_len] = '\0';
-    sprintf(want, "[%lu][ERR] late\r", 50 * k + 33);
+    sprintf(want, "[%8lu][ERR] late\r", 50 * k + 33);
     check(strcmp(g_file, want) == 0, "timestamp past the overflow point");
     clog_shutdown();
+}
+
+/* clog_init must say no, and leave nothing open or written */
+static void refused(const char *name)
+{
+    int writes = g_writes;
+
+    check(clog_init("MacTest", CLOG_LVL_WARN) == -1, name);
+    CLOG_ERR("lost");
+    check(g_open == 0 && g_writes == writes,
+          "nothing left open or written");
+    clog_shutdown();
+}
+
+static void test_errors(void)
+{
+    g_exists = 0;
+    g_create_err = ioErr;
+    refused("init fails when the file cannot be created");
+    g_create_err = noErr;
+
+    existing_file('TEXT', "old log\r");
+    g_open_err = ioErr;
+    refused("init fails when the file cannot be opened");
+    g_open_err = noErr;
+
+    g_info_err = ioErr;
+    refused("init fails when the file's type cannot be read");
+    check(file_is("old log\r"), "and leaves the file alone");
+    g_info_err = noErr;
+
+    g_eof_err = ioErr;
+    refused("init fails when the file cannot be emptied");
+    g_eof_err = noErr;
+
+    g_vref_err = rfNumErr;
+    refused("init fails when the volume cannot be found");
+    g_vref_err = noErr;
+
+    clog_set_append(1);
+    g_seek_err = ioErr;
+    refused("init fails when append cannot seek to the end");
+    g_seek_err = noErr;
+    clog_set_append(0);
+
+    g_locked = 1;
+    check(clog_init("MacTest", CLOG_LVL_WARN) == -1 && g_open == 0,
+          "init refuses a locked file");
+    clog_set_append(1);
+    check(clog_init("MacTest", CLOG_LVL_WARN) == -1 && g_open == 0,
+          "init refuses a locked file in append mode");
+    clog_set_append(0);
+    g_locked = 0;
+    check(file_is("old log\r"), "locked file left intact");
+
+    /* A full disk loses the line, but not the log */
+    check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init for write errors");
+    g_write_err = ioErr;
+    CLOG_ERR("lost");
+    CLOG_ERR("lost");           /* the report fails too: the count stays */
+    g_write_err = noErr;
+    CLOG_ERR("kept");
+    CLOG_ERR("more");
+    check(file_is("[       0][WRN] clog: lines lost: 2\r"
+                  "[       0][ERR] kept\r[       0][ERR] more\r"),
+          "lost lines are counted and reported once");
+
+    /* Part of a line lands: the report starts on a line of its own.  A short
+       write counts whether or not it comes with an error. */
+    for (g_short_err = ioErr; ; g_short_err = noErr) {
+        g_len = 0;
+        g_short = 1;
+        CLOG_ERR("cut");
+        g_short = 0;
+        CLOG_ERR("kept");
+        check(file_is("[\r[       0][WRN] clog: lines lost: 1\r"
+                      "[       0][ERR] kept\r"),
+              "short write is reported on a new line");
+        if (g_short_err == noErr)
+            break;
+    }
+
+    g_write_err = ioErr;
+    CLOG_ERR("lost");
+    g_write_err = noErr;
+    clog_init("MacTest", CLOG_LVL_WARN);
+    CLOG_ERR("fresh");
+    check(file_is("[       0][ERR] fresh\r"), "a new log starts at none lost");
+    clog_shutdown();
+    check(g_open == 0, "file closed");
+}
+
+static void test_flush_modes(void)
+{
+    static const int modes[] = { CLOG_FLUSH_NONE, CLOG_FLUSH_ALL };
+    int i, before, vol;
+
+    for (i = 0; i < 2; i++) {
+        clog_set_flush(modes[i]);
+        clog_init("MacTest", CLOG_LVL_DBG);
+        before = g_flushes;
+        vol = g_vol_flushes;
+        CLOG_ERR("e");
+        CLOG_DEBUG("d");
+        check(g_flushes - before == i * 2,
+              i ? "flush_all flushes every line" : "flush_none never flushes");
+        check(g_vol_flushes - vol == i * 2,
+              i ? "and the volume with each" : "nor the volume");
+        if (i)
+            check(g_flushed_ref == REF && g_flushed_vol == VOLUME,
+                  "the log's file, on the log's volume");
+        g_flushed_vol = 0;
+        clog_shutdown();
+        check(g_flushed_vol == VOLUME, "shutdown flushes the log's volume");
+        check(g_vol_flushes - vol == i * 2 + 1,
+              "shutdown flushes the volume");
+    }
+    clog_set_flush(CLOG_FLUSH_NONE);
+}
+
+static void shutdown_sink(const char *msg, int len, void *user_data)
+{
+    (void)msg; (void)len; (void)user_data;
+    clog_shutdown();
+}
+
+static void test_sink_shutdown(void)
+{
+    int writes;
+
+    clog_init("MacTest", CLOG_LVL_WARN);
+    writes = g_writes;
+    clog_set_network_sink(shutdown_sink, NULL);
+    CLOG_ERR("gone");
+    check(g_writes == writes && g_open == 0,
+          "no write to a file the sink closed");
+    clog_set_network_sink(NULL, NULL);
+}
+
+/* A line lost at the very end of a run */
+static void test_lost_at_end(void)
+{
+    int writes;
+
+    lose_one();
+    clog_shutdown();
+    check(file_is(FIRST LOST1), "shutdown reports a lost line");
+
+    lose_one();
+    g_write_err = ioErr;
+    writes = g_writes;
+    clog_shutdown();
+    g_write_err = noErr;
+    check(g_writes == writes + 1 && g_open == 0 && file_is(FIRST),
+          "it tries once, and closes anyway");
+}
+
+static char g_sunk[400];
+static int g_sunk_kept;
+
+/* Shuts the log down, then reads its line again */
+static void shutdown_keeping_sink(const char *msg, int len, void *user_data)
+{
+    (void)user_data;
+    memcpy(g_sunk, msg, (size_t)len + 1);
+    g_write_err = noErr;        /* so that shutdown's report gets through */
+    clog_shutdown();
+    g_sunk_kept = strcmp(g_sunk, msg) == 0;
+}
+
+static void test_sink_shutdown_after_loss(void)
+{
+    lose_one();
+    clog_set_network_sink(shutdown_keeping_sink, NULL);
+    g_write_err = ioErr;
+    CLOG_ERR("lost");           /* the report fails before the sink */
+    check(g_sunk_kept && file_is(FIRST LOST1),
+          "the report leaves the sink's line alone");
+    clog_set_network_sink(NULL, NULL);
+}
+
+/* A sink that opens a new log, or not, and then logs */
+static int g_reinit, g_sink_calls;
+
+static void logging_sink(const char *msg, int len, void *user_data)
+{
+    (void)msg; (void)len; (void)user_data;
+    if (++g_sink_calls > 3)     /* stop a runaway recursion */
+        return;
+    if (g_reinit)
+        clog_init("MacTest", CLOG_LVL_WARN);
+    CLOG_ERR("from the sink");
+}
+
+static void test_sink_reentry(void)
+{
+    for (g_reinit = 0; g_reinit < 2; g_reinit++) {
+        existing_file('TEXT', "");
+        clog_init("MacTest", CLOG_LVL_WARN);
+        g_sink_calls = 0;
+        clog_set_network_sink(logging_sink, NULL);
+        CLOG_ERR("first");
+        check(g_sink_calls == 1 && g_open == 1 && file_is(FIRST),
+              g_reinit ? "the line goes to the log the sink opened"
+                       : "a log call inside the sink is dropped");
+        clog_set_network_sink(NULL, NULL);
+        CLOG_ERR("kept");
+        check(file_is(FIRST KEPT), "and later lines are not");
+        clog_shutdown();
+    }
+}
+
+static int name_is(const char *want)
+{
+    return g_name[0] == strlen(want) &&
+           memcmp(g_name + 1, want, strlen(want)) == 0;
+}
+
+static void test_file_names(void)
+{
+    g_exists = 0;
+    clog_init("MacTest", CLOG_LVL_WARN);
+    check(name_is("MacTest Log"), "default name is the app's plus Log");
+    check(g_type == (OSType)'TEXT' && g_creator == (OSType)'CLog',
+          "a new file is a text file of clog's");
+    clog_shutdown();
+
+    clog_init("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij", CLOG_LVL_WARN);
+    check(name_is("ABCDEFGHIJKLMNOPQRSTUVWXYZa Log") && g_name[0] == 31,
+          "long default name cut to HFS's 31 characters");
+    clog_shutdown();
+
+    clog_set_file("Other Log");
+    clog_init("MacTest", CLOG_LVL_WARN);
+    check(name_is("Other Log"), "clog_set_file names the file");
+    clog_shutdown();
+    clog_set_file(NULL);
+    clog_init("MacTest", CLOG_LVL_WARN);
+    check(name_is("MacTest Log"), "and NULL returns to the default");
+    clog_shutdown();
+}
+
+/* A name over 255 characters must not be cut: that is another file */
+static void test_too_long_name(void)
+{
+    char name[257];
+    int creates = g_creates;
+
+    memset(name, 'n', 256);
+    name[256] = '\0';
+    existing_file('TEXT', "another log\r");
+    clog_set_file(name);
+    refused("init refuses a name over 255 characters");
+    check(g_creates == creates && file_is("another log\r"),
+          "and touches no file");
+    name[255] = '\0';
+    check(clog_init("MacTest", CLOG_LVL_WARN) == 0 && g_name[0] == 255,
+          "255 characters are passed on");
+    clog_shutdown();
+    clog_set_file(NULL);
+}
+
+/* A line that was written but not flushed counts as lost */
+static void flush_fails(OSErr *err, const char *name)
+{
+    g_len = 0;
+    *err = ioErr;
+    CLOG_ERR("one");
+    *err = noErr;
+    CLOG_ERR("two");
+    CLOG_ERR("three");
+    check(file_is("[       0][ERR] one\r[       0][WRN] clog: lines lost: 1\r"
+                  "[       0][ERR] two\r[       0][ERR] three\r"), name);
+}
+
+static void test_flush_errors(void)
+{
+    existing_file('TEXT', "");
+    clog_set_flush(CLOG_FLUSH_ALL);
+    clog_init("MacTest", CLOG_LVL_WARN);
+    flush_fails(&g_flush_err, "a failed file flush counts the line");
+    flush_fails(&g_vol_err, "a failed volume flush counts the line");
+
+    g_len = 0;
+    g_write_err = g_flush_err = ioErr;
+    CLOG_ERR("one");
+    g_write_err = g_flush_err = noErr;
+    CLOG_ERR("two");
+    check(file_is("[       0][WRN] clog: lines lost: 1\r"
+                  "[       0][ERR] two\r"),
+          "a line that fails twice counts once");
+    clog_shutdown();
+    clog_set_flush(CLOG_FLUSH_NONE);
+}
+
+static void test_reinit_and_null(void)
+{
+    existing_file('TEXT', "");
+    check(clog_set_level(CLOG_LVL_ERR) == -1, "set_level before init is -1");
+    clog_init("MacTest", CLOG_LVL_WARN);
+    check(clog_init("MacTest", CLOG_LVL_WARN) == 0 && g_open == 1,
+          "init twice keeps one file open");
+    check(clog_set_level(CLOG_LVL_DEBUG) == 0, "set_level after init is 0");
+    check(clog_init(NULL, CLOG_LVL_WARN) == -1 && g_open == 0,
+          "init(NULL) shuts the open log");
 }
 
 int main(void)
@@ -169,18 +642,33 @@ int main(void)
     CLOG_ERR("broken %d", 4);
     check(g_writes == 2 && g_flushes == 2, "warnings and errors are flushed");
     g_file[g_len] = '\0';
-    check(strstr(g_file, "[0][WRN] careful 3\r") != NULL, "line format");
+    check(strstr(g_file, "[       0][WRN] careful 3\r") != NULL, "line format");
 
     memset(big, 'x', sizeof(big) - 1);
     big[sizeof(big) - 1] = '\0';
     g_len = 0;
     CLOG_ERR("%s", big);
     check(g_len == 384 && g_file[383] == '\r', "long line cut to the buffer");
+    big[368] = '\0';            /* 383 characters fit, and no more */
+    g_len = 0;
+    CLOG_ERR("%s", big);
+    check(g_len == 384 && g_file[383] == '\r', "and at exactly one too many");
 
     clog_shutdown();
 
     test_existing_files();
     test_append();
+    test_lost_report();
     test_long_uptime();
+    test_errors();
+    test_flush_modes();
+    test_sink_shutdown();
+    test_lost_at_end();
+    test_sink_shutdown_after_loss();
+    test_sink_reentry();
+    test_reinit_and_null();
+    test_file_names();
+    test_too_long_name();
+    test_flush_errors();
     return failures ? 1 : 0;
 }

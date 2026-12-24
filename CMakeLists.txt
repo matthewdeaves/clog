@@ -1,7 +1,9 @@
 cmake_minimum_required(VERSION 3.10)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
-    project(clog C)
+    project(clog VERSION 1.5.1 LANGUAGES C)
+else()
+    enable_language(C)          # the project adding clog may be C++ only
 endif()
 
 # C89 strict mode
@@ -42,11 +44,68 @@ option(CLOG_BUILD_TESTS "Build clog test applications" ON)
 if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
    AND NOT CMAKE_SYSTEM_NAME MATCHES "Retro68|RetroPPC|RetroCarbon")
     enable_testing()
+    # The POSIX backend over a clock the test can set back, an fsync it can
+    # count and an fflush and an fclose it can fail
+    add_library(clog_faked STATIC src/clog_posix.c)
+    target_include_directories(clog_faked PUBLIC include)
+    target_compile_definitions(clog_faked PRIVATE
+                               gettimeofday=fake_gettimeofday fsync=fake_fsync
+                               fflush=fake_fflush fclose=fake_fclose)
     add_executable(test_clog tests/test_clog.c)
-    target_link_libraries(test_clog clog)
+    target_link_libraries(test_clog clog_faked)
     add_test(NAME test_clog COMMAND test_clog)
 
-    # The Mac backend against a fake File Manager
+    # CLOG_STRIP and every CLOG_MIN_LEVEL: what the macros keep
+    foreach(def CLOG_STRIP CLOG_MIN_LEVEL=1 CLOG_MIN_LEVEL=2
+                CLOG_MIN_LEVEL=3 CLOG_MIN_LEVEL=4)
+        string(REPLACE "=" "_" name "test_${def}")
+        add_executable(${name} tests/test_strip.c)
+        target_compile_definitions(${name} PRIVATE ${def})
+        target_link_libraries(${name} clog)
+        add_test(NAME ${name} COMMAND ${name})
+    endforeach()
+
+    # A project that adds clog and sets the level for the whole build: its own
+    # code must get the level too
+    add_test(NAME test_consumer COMMAND ${CMAKE_CTEST_COMMAND}
+             --build-and-test ${CMAKE_CURRENT_SOURCE_DIR}/tests/consumer
+                              ${CMAKE_CURRENT_BINARY_DIR}/consumer
+             --build-generator ${CMAKE_GENERATOR}
+             --build-options -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
+                             -DCLOG_MIN_LEVEL=2 -DCLOG_BUILD_TESTS=OFF
+             --test-command consumer)
+
+    # The same for a C++-only project, where a C++ compiler is there
+    include(CheckLanguage)
+    check_language(CXX)
+    if(CMAKE_CXX_COMPILER)
+        add_test(NAME test_cxx_consumer COMMAND ${CMAKE_CTEST_COMMAND}
+                 --build-and-test ${CMAKE_CURRENT_SOURCE_DIR}/tests/consumer
+                                  ${CMAKE_CURRENT_BINARY_DIR}/cxx_consumer
+                 --build-generator ${CMAKE_GENERATOR}
+                 --build-options -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
+                                 -DCONSUMER_LANGUAGE=CXX
+                                 -DCLOG_BUILD_TESTS=OFF
+                 --test-command consumer)
+    endif()
+
+    # clog.h under the strictest warnings, in C and C++
+    add_test(NAME test_header
+             COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/header.sh
+                     $<TARGET_FILE:clog>)
+
+    # Anything but 1 to 4 must not compile: an enum name reads as 0
+    foreach(bad CLOG_LVL_WARN 0 5)
+        add_test(NAME test_bad_min_level_${bad}
+                 COMMAND ${CMAKE_C_COMPILER} -fsyntax-only -DCLOG_MIN_LEVEL=${bad}
+                         -I ${CMAKE_CURRENT_SOURCE_DIR}/include
+                         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_strip.c)
+        set_tests_properties(test_bad_min_level_${bad} PROPERTIES
+                             PASS_REGULAR_EXPRESSION "must be a number")
+    endforeach()
+
+    # The Mac backend against a fake File Manager.  -Wno-multichar: Mac file
+    # types such as 'TEXT' are multi-character constants, which GCC warns of
     add_executable(test_clog_mac tests/test_clog_mac.c src/clog_mac.c)
     target_include_directories(test_clog_mac PRIVATE include tests/mac_stubs)
     target_compile_options(test_clog_mac PRIVATE -Wno-multichar)

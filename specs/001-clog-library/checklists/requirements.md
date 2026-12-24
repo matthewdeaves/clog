@@ -1,5 +1,8 @@
 # Specification Quality Checklist: clog Logging Library
 
+> History: the design as first written. It no longer matches the code. For how
+> clog behaves now, read `include/clog.h` and `docs/usage.md` at the root of the repository.
+
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-02-28
 **Feature**: [spec.md](../spec.md)

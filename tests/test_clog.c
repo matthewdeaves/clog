@@ -4,14 +4,84 @@
  * Returns 0 on success, 1 on any failure.
  */
 
+/* For SIGXFSZ; Darwin declares it without being asked */
+#ifndef __APPLE__
+#define _XOPEN_SOURCE 600
+#endif
+
 #include "clog.h"
 
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/time.h>
+#include <sys/resource.h>
 
 static int failures = 0;
+
+/* The library under test calls these (see CMakeLists.txt) */
+static long clock_back = 0;   /* seconds the clock has been set back */
+static int fsyncs = 0;
+static int fsync_errno = 0;   /* fsync fails with this */
+static int fflush_fails = 0;  /* this many calls report failure */
+static int fclose_fails = 0;  /* the next close reports failure */
+static long fixed_sec = 0;    /* non-zero: the time is exactly this */
+static long fixed_usec = 0;
+
+int fake_gettimeofday(struct timeval *tv, void *tz);
+int fake_fsync(int fd);
+int fake_fflush(FILE *fp);
+int fake_fclose(FILE *fp);
+
+int fake_gettimeofday(struct timeval *tv, void *tz)
+{
+    int rc = gettimeofday(tv, NULL);
+    (void)tz;
+    if (fixed_sec) {
+        tv->tv_sec = fixed_sec;
+        tv->tv_usec = fixed_usec;
+    }
+    tv->tv_sec -= clock_back;
+    return rc;
+}
+
+int fake_fsync(int fd)
+{
+    (void)fd;
+    fsyncs++;
+    if (fsync_errno) {
+        errno = fsync_errno;
+        return -1;
+    }
+    return 0;
+}
+
+int fake_fflush(FILE *fp)
+{
+    int rc = fflush(fp);
+    if (fflush_fails) {
+        fflush_fails--;
+        errno = EIO;
+        return EOF;
+    }
+    return rc;
+}
+
+int fake_fclose(FILE *fp)
+{
+    int rc = fclose(fp);
+    if (fclose_fails) {
+        fclose_fails = 0;
+        errno = EIO;
+        return EOF;
+    }
+    return rc;
+}
 
 static void check(int condition, const char *name)
 {
@@ -35,12 +105,23 @@ static int read_file(const char *path, char *buf, int bufsize)
     return n;
 }
 
+/* How many descriptors are open: it rises if a file is left open */
+static int open_fds(void)
+{
+    int fd, n = 0;
+
+    for (fd = 0; fd < 64; fd++)
+        n += fcntl(fd, F_GETFD) != -1;
+    return n;
+}
+
 static void test_init_success(void)
 {
     int rc;
     clog_set_file("test_output.log");
     rc = clog_init("TestApp", CLOG_LVL_INFO);
     check(rc == 0, "init returns 0 on success");
+    check(CLOG_LVL_DEBUG == 4 && CLOG_LVL_DBG == 4, "debug is level 4");
     clog_shutdown();
     remove("test_output.log");
 }
@@ -57,6 +138,7 @@ static void test_output_format(void)
     CLOG_WARN("warn message");
     CLOG_INFO("info message");
     CLOG_DEBUG("debug message");
+    clog_write((ClogLevel)0, "no such level");
 
     clog_shutdown();
 
@@ -72,6 +154,8 @@ static void test_output_format(void)
           "INF line has correct format");
     check(strstr(buf, "][DBG] debug message") != NULL,
           "DBG line has correct format");
+    check(strstr(buf, "][???] no such level") != NULL,
+          "an unknown level is tagged ???");
 
     /* Verify timestamp prefix starts with [ */
     check(buf[0] == '[', "output starts with timestamp bracket");
@@ -108,41 +192,44 @@ static void test_level_filtering(void)
     remove("test_filter.log");
 }
 
+/* A second shutdown must not close the descriptor's next owner */
 static void test_double_shutdown(void)
 {
+    FILE *next;
+
     clog_set_file("test_double.log");
     clog_init("TestApp", CLOG_LVL_INFO);
     clog_shutdown();
+    next = fopen("test_double.log", "a");
     clog_shutdown();
-    check(1, "double shutdown does not crash");
+    check(next != NULL && fputs("x", next) >= 0 && fclose(next) == 0,
+          "double shutdown closes nothing more");
     remove("test_double.log");
+}
+
+static int early_calls = 0;
+
+static void early_sink(const char *msg, int len, void *user_data)
+{
+    (void)msg;
+    (void)len;
+    (void)user_data;
+    early_calls++;
 }
 
 static void test_write_before_init(void)
 {
-    /* Should be a no-op, not crash */
-    CLOG_INFO("should not crash");
-    check(1, "write before init is a no-op");
+    clog_set_network_sink(early_sink, NULL);
+    CLOG_ERR("dropped");
+    check(early_calls == 0 && clog_set_level(CLOG_LVL_ERR) == -1,
+          "a line logged before init is dropped");
+    clog_set_network_sink(NULL, NULL);
 }
 
 static void test_shutdown_before_init(void)
 {
     clog_shutdown();
-    check(1, "shutdown before init is a no-op");
-}
-
-static void test_level_name(void)
-{
-    check(strcmp(clog_level_name(CLOG_LVL_ERR), "ERR") == 0,
-          "level_name ERR");
-    check(strcmp(clog_level_name(CLOG_LVL_WARN), "WRN") == 0,
-          "level_name WRN");
-    check(strcmp(clog_level_name(CLOG_LVL_INFO), "INF") == 0,
-          "level_name INF");
-    check(strcmp(clog_level_name(CLOG_LVL_DBG), "DBG") == 0,
-          "level_name DBG");
-    check(strcmp(clog_level_name((ClogLevel)99), "???") == 0,
-          "level_name invalid returns ???");
+    check(clog_set_file(NULL) == 0, "shutdown before init is a no-op");
 }
 
 static void test_custom_file(void)
@@ -196,15 +283,18 @@ static void test_set_file_after_init(void)
 
 static void test_set_file_null_revert(void)
 {
-    /* Set a custom file, then revert to NULL */
+    FILE *f;
+
+    remove("temp.log");
     clog_set_file("temp.log");
     clog_set_file(NULL);
-
-    /* Init should use stderr (default) — we just verify no crash */
     clog_init("TestApp", CLOG_LVL_INFO);
     CLOG_INFO("to stderr");
     clog_shutdown();
-    check(1, "set_file(NULL) reverts to default without crash");
+
+    f = fopen("temp.log", "r");
+    check(f == NULL, "set_file(NULL) reverts to stderr");
+    if (f != NULL) fclose(f);
     remove("temp.log");
 }
 
@@ -223,7 +313,7 @@ static void test_set_append(void)
 
     /* Init with append mode */
     clog_set_file("append_test.log");
-    clog_set_append(1);
+    check(clog_set_append(1) == 0, "set_append before init returns 0");
     clog_init("TestApp", CLOG_LVL_INFO);
     CLOG_INFO("appended line");
     clog_shutdown();
@@ -234,6 +324,8 @@ static void test_set_append(void)
           "append mode preserves existing content");
     check(strstr(buf, "appended line") != NULL,
           "append mode adds new content");
+    check(strstr(buf, "existing content\n--- new run: TestApp ---\n[") != NULL,
+          "append mode marks the new run");
 
     /* Reset append flag for other tests */
     clog_set_append(0);
@@ -252,91 +344,240 @@ static void test_set_append_after_init(void)
     remove("append_init.log");
 }
 
-static void test_set_flush_modes(void)
+/* Is text in the file while the log is still open? */
+static int on_disk(const char *text)
 {
     char buf[2048];
-    int len;
-    int rc;
-
-    /* CLOG_FLUSH_ALL */
-    clog_set_file("test_flush.log");
-    clog_set_flush(CLOG_FLUSH_ALL);
-    clog_init("TestApp", CLOG_LVL_INFO);
-    CLOG_ERR("flush err");
-    CLOG_INFO("flush info");
-    clog_shutdown();
-
-    len = read_file("test_flush.log", buf, (int)sizeof(buf));
-    check(len > 0, "flush_all output not empty");
-    check(strstr(buf, "flush err") != NULL, "flush_all ERR present");
-    check(strstr(buf, "flush info") != NULL, "flush_all INFO present");
-    remove("test_flush.log");
-
-    /* CLOG_FLUSH_ERRORS */
-    clog_set_file("test_flush2.log");
-    clog_set_flush(CLOG_FLUSH_ERRORS);
-    clog_init("TestApp", CLOG_LVL_INFO);
-    CLOG_ERR("ferr");
-    CLOG_WARN("fwrn");
-    CLOG_INFO("finf");
-    clog_shutdown();
-
-    len = read_file("test_flush2.log", buf, (int)sizeof(buf));
-    check(len > 0, "flush_errors output not empty");
-    check(strstr(buf, "ferr") != NULL, "flush_errors ERR present");
-    check(strstr(buf, "fwrn") != NULL, "flush_errors WRN present");
-    check(strstr(buf, "finf") != NULL, "flush_errors INFO present");
-    remove("test_flush2.log");
-
-    /* set_flush after init returns -1 */
-    clog_set_file("test_flush3.log");
-    clog_set_flush(CLOG_FLUSH_NONE);
-    clog_init("TestApp", CLOG_LVL_INFO);
-    rc = clog_set_flush(CLOG_FLUSH_ALL);
-    check(rc == -1, "set_flush after init returns -1");
-    clog_shutdown();
-    remove("test_flush3.log");
+    return read_file("test_flush.log", buf, (int)sizeof(buf)) >= 0 &&
+           strstr(buf, text) != NULL;
 }
 
-static void test_timestamp_after_sleep(void)
+static void flush_init(int mode)
 {
-    char buf[2048];
-    int len;
-    unsigned long ms;
-    char *bracket;
-
-    clog_set_file("test_sleep.log");
+    clog_set_file("test_flush.log");
+    clog_set_flush(mode);
     clog_init("TestApp", CLOG_LVL_INFO);
+    fsyncs = 0;
+}
 
-    /* Sleep >1 second to trigger microsecond borrow scenario */
-    sleep(1);
-    CLOG_INFO("after sleep");
+static void test_set_flush_modes(void)
+{
+    flush_init(CLOG_FLUSH_NONE);
+    CLOG_ERR("held");
+    check(!on_disk("held") && fsyncs == 0, "flush_none does not flush");
+    check(clog_set_flush(CLOG_FLUSH_ALL) == -1,
+          "set_flush after init returns -1");
     clog_shutdown();
 
-    len = read_file("test_sleep.log", buf, (int)sizeof(buf));
-    check(len > 0, "sleep test output file not empty");
+    check(clog_set_flush(CLOG_FLUSH_ALL) == 0 && clog_set_flush(-1) == -1 &&
+          clog_set_flush(3) == -1, "set_flush refuses an unknown mode");
+    clog_set_file("test_flush.log");
+    clog_init("TestApp", CLOG_LVL_INFO);
+    CLOG_INFO("kept mode");
+    check(on_disk("kept mode"), "and keeps the mode it had");
+    clog_shutdown();
 
-    /* Parse timestamp from [<ms>][INF] after sleep */
-    bracket = strchr(buf, '[');
-    if (bracket != NULL) {
-        ms = strtoul(bracket + 1, NULL, 10);
-        check(ms >= 900 && ms < 30000,
-              "timestamp after 1s sleep is reasonable (not overflow)");
-    } else {
-        check(0, "timestamp after 1s sleep is reasonable (no bracket found)");
+    flush_init(CLOG_FLUSH_ALL);
+    CLOG_INFO("finf");
+    check(on_disk("finf") && fsyncs == 1, "flush_all flushes INFO");
+    clog_shutdown();
+
+    flush_init(CLOG_FLUSH_ERRORS);
+    CLOG_INFO("finf");
+    check(!on_disk("finf") && fsyncs == 0, "flush_errors holds INFO");
+    CLOG_WARN("fwrn");
+    check(on_disk("fwrn") && fsyncs == 1, "flush_errors flushes WRN");
+    CLOG_ERR("ferr");
+    check(on_disk("ferr") && fsyncs == 2, "flush_errors flushes ERR");
+    clog_shutdown();
+
+    clog_set_flush(CLOG_FLUSH_NONE);
+    remove("test_flush.log");
+}
+
+static void test_clock_set_back(void)
+{
+    char buf[2048];
+
+    clog_set_file("test_clock.log");
+    clog_init("TestApp", CLOG_LVL_INFO);
+    clock_back = 100;
+    CLOG_INFO("earlier");
+    clock_back = 0;
+    clog_shutdown();
+
+    read_file("test_clock.log", buf, (int)sizeof(buf));
+    check(strcmp(buf, "[       0][INF] earlier\n") == 0,
+          "clock set back gives 0, in a padded column");
+    remove("test_clock.log");
+}
+
+/* What the sink does while clog_write is calling it */
+#define SINK_LOGS     1
+#define SINK_SHUTDOWN 2
+#define SINK_REINIT   3
+static int sink_action = 0;
+static int sink_calls = 0;
+static void *sink_data = NULL;
+
+static void acting_sink(const char *msg, int len, void *user_data)
+{
+    (void)msg;
+    (void)len;
+    sink_data = user_data;
+    if (++sink_calls > 3)          /* stop a runaway recursion */
+        return;
+    if (sink_action == SINK_LOGS)
+        CLOG_ERR("from the sink");
+    else if (sink_action == SINK_SHUTDOWN)
+        clog_shutdown();
+    else
+        clog_init("TestApp", CLOG_LVL_INFO);
+}
+
+static void sink_case(int action, char *buf, int size)
+{
+    static int token;
+
+    sink_action = action;
+    sink_calls = 0;
+    sink_data = NULL;
+    clog_set_file("test_reent.log");
+    clog_set_network_sink(acting_sink, &token);
+    clog_init("TestApp", CLOG_LVL_INFO);
+    CLOG_ERR("outer");
+    check(sink_data == &token, "sink gets its user_data");
+    check(sink_calls == 1, "sink is called once");
+    CLOG_ERR("next");
+    clog_shutdown();
+    clog_set_network_sink(NULL, NULL);
+    read_file("test_reent.log", buf, size);
+    remove("test_reent.log");
+}
+
+static void test_sink_reentry(void)
+{
+    char buf[2048];
+
+    sink_case(SINK_LOGS, buf, (int)sizeof(buf));
+    check(strstr(buf, "from the sink") == NULL && strstr(buf, "next") != NULL,
+          "log call inside the sink is dropped, later ones are not");
+
+    sink_case(SINK_SHUTDOWN, buf, (int)sizeof(buf));
+    check(buf[0] == '\0', "shutdown inside the sink drops the line safely");
+
+    /* sink_case's second line re-inits once more, so only it is left */
+    sink_case(SINK_REINIT, buf, (int)sizeof(buf));
+    check(strstr(buf, "][ERR] next\n") != NULL,
+          "init inside the sink leaves a working log");
+}
+
+/* The timestamp of a line logged at now_s:now_us, the log begun at 100 s */
+static int stamp_is(long start_us, long now_s, long now_us, const char *ms)
+{
+    char buf[2048], want[64];
+
+    clog_set_file("test_stamp.log");
+    fixed_sec = 100;
+    fixed_usec = start_us;
+    clog_init("TestApp", CLOG_LVL_INFO);
+    fixed_sec = now_s;
+    fixed_usec = now_us;
+    CLOG_INFO("t");
+    fixed_sec = 0;
+    clog_shutdown();
+
+    read_file("test_stamp.log", buf, (int)sizeof(buf));
+    remove("test_stamp.log");
+    sprintf(want, "[%8s][INF] t\n", ms);
+    return strcmp(buf, want) == 0;
+}
+
+static void test_timestamps(void)
+{
+    check(stamp_is(200000, 100, 900000, "700"), "milliseconds in a second");
+    check(stamp_is(900000, 101, 100000, "200"),
+          "timestamp borrows across a second");
+    check(stamp_is(500000, 103, 499999, "2999"), "seconds are thousands");
+}
+
+/* Send stderr to test_stderr.log; returns what stderr_back wants */
+static int catch_stderr(void)
+{
+    int old = dup(2);
+
+    fflush(stderr);
+    if (freopen("test_stderr.log", "w", stderr) == NULL)
+        exit(1);
+    return old;
+}
+
+static void stderr_back(int old, char *err, int size)
+{
+    fflush(stderr);
+    dup2(old, 2);
+    close(old);
+    read_file("test_stderr.log", err, size);
+    remove("test_stderr.log");
+}
+
+static void test_default_stderr(void)
+{
+    char out[256], err[256];
+    int old_out = dup(1), old_err;
+
+    fflush(stdout);
+    if (freopen("test_stdout.log", "w", stdout) == NULL)
+        exit(1);
+    old_err = catch_stderr();
+    clog_set_file(NULL);
+    clog_init("TestApp", CLOG_LVL_INFO);
+    CLOG_INFO("where");
+    clog_shutdown();
+    fputs("after\n", stderr);    /* lost if shutdown closed stderr */
+    /* a sink that shuts the log down; then a flush of every line */
+    sink_action = SINK_SHUTDOWN;
+    sink_calls = 0;
+    clog_set_network_sink(acting_sink, NULL);
+    clog_init("TestApp", CLOG_LVL_INFO);
+    CLOG_INFO("after the sink closed");
+    clog_set_network_sink(NULL, NULL);
+    clog_set_flush(CLOG_FLUSH_ALL);
+    clog_init("TestApp", CLOG_LVL_INFO);
+    fsyncs = 0;
+    CLOG_INFO("flushed");
+    clog_shutdown();
+    clog_set_flush(CLOG_FLUSH_NONE);
+    stderr_back(old_err, err, (int)sizeof(err));
+    fflush(stdout);
+    dup2(old_out, 1);
+    close(old_out);
+    read_file("test_stdout.log", out, (int)sizeof(out));
+    check(strstr(err, "][INF] where\n") != NULL && out[0] == '\0',
+          "the default destination is stderr, not stdout");
+    check(strstr(err, "after the sink closed") == NULL,
+          "nothing is written after the sink shuts the log down");
+    check(strstr(err, "flushed") != NULL && fsyncs == 0,
+          "stderr is flushed but not synced");
+    /* check() reports on stderr, so this one cannot use it */
+    if (strstr(err, "after\n") == NULL) {
+        printf("FAIL: shutdown leaves stderr open\n");
+        exit(1);
     }
-
-    remove("test_sleep.log");
+    remove("test_stdout.log");
 }
 
 static int sink_called = 0;
 static char sink_buf[512];
 static int sink_len = 0;
+static int sink_exact = 0;  /* len was the string's length, with no ending */
 
 static void test_sink(const char *msg, int len, void *user_data)
 {
     (void)user_data;
     sink_called = 1;
+    sink_exact = len == (int)strlen(msg) && len > 0 &&
+                 msg[len - 1] != '\n' && msg[len - 1] != '\r';
     if (len > (int)sizeof(sink_buf) - 1)
         len = (int)sizeof(sink_buf) - 1;
     memcpy(sink_buf, msg, (size_t)len);
@@ -354,12 +595,16 @@ static void test_network_sink(void)
     clog_set_network_sink(test_sink, NULL);
     clog_init("TestApp", CLOG_LVL_INFO);
 
+    clock_back = 100;           /* a timestamp of 0, so the line is known */
     CLOG_ERR("sink test %d", 7);
+    clock_back = 0;
 
     check(sink_called == 1, "network sink was called");
     check(sink_len > 0, "network sink received non-empty message");
     check(strstr(sink_buf, "sink test 7") != NULL,
           "network sink received formatted message");
+    check(sink_exact && sink_len == (int)strlen("[       0][ERR] sink test 7"),
+          "sink length is exact, with no line ending");
 
     clog_shutdown();
     clog_set_network_sink(NULL, NULL);
@@ -429,26 +674,440 @@ static void test_double_init(void)
     remove("test_double_init.log");
 }
 
+static void test_reinit_and_null(void)
+{
+    char buf[2048];
+    int fd = open_fds();
+
+    clog_set_file("test_reinit.log");
+    check(clog_set_level(CLOG_LVL_ERR) == -1, "set_level before init is -1");
+    clog_init("TestApp", CLOG_LVL_INFO);
+    check(clog_init("TestApp", CLOG_LVL_INFO) == 0, "init twice");
+    check(clog_set_level(CLOG_LVL_DEBUG) == 0, "set_level after init is 0");
+    clog_shutdown();
+    check(open_fds() == fd, "init twice leaves no file open");
+
+    clog_init("TestApp", CLOG_LVL_INFO);
+    check(clog_init(NULL, CLOG_LVL_INFO) == -1, "init(NULL) returns -1");
+    check(open_fds() == fd, "init(NULL) shuts the open log");
+    CLOG_ERR("after null");
+    read_file("test_reinit.log", buf, (int)sizeof(buf));
+    check(buf[0] == '\0', "nothing is logged after init(NULL)");
+    remove("test_reinit.log");
+}
+
+/* No log at all if the file cannot be opened or written */
+static void test_unwritable(void)
+{
+    int fd = open_fds();
+
+    clog_set_file("no_such_folder/x.log");
+    check(clog_init("TestApp", CLOG_LVL_INFO) == -1,
+          "init fails when the file cannot be opened");
+    CLOG_ERR("dropped");
+    check(clog_set_level(CLOG_LVL_ERR) == -1, "and no log is open");
+
+    /* Linux: a file that opens and then refuses every byte */
+    if (access("/dev/full", W_OK) == 0) {
+        clog_set_file("/dev/full");
+        clog_set_append(1);
+        check(clog_init("TestApp", CLOG_LVL_INFO) == -1,
+              "init fails when the run mark cannot be written");
+        check(open_fds() == fd, "and leaves nothing open");
+        clog_set_append(0);
+    }
+}
+
+/* The test log, without its timestamps */
+static const char *unstamped(const char *path)
+{
+    static char text[2048];
+    char buf[2048];
+    const char *s;
+    char *d = text;
+    int stamped = 0;
+
+    read_file(path, buf, (int)sizeof(buf));
+    for (s = buf; *s != '\0'; s++) {
+        if (stamped && *s != ']')
+            continue;
+        stamped = *s == '[' && (s == buf || s[-1] == '\n');
+        *d++ = *s;
+    }
+    *d = '\0';
+    return text;
+}
+
+#define LOST1 "[][WRN] clog: lines lost: 1\n"
+
+/* Lines and reports of lost ones, with chosen flushes failing */
+static void test_lost_report(void)
+{
+    clog_set_file("test_report.log");
+    clog_set_flush(CLOG_FLUSH_ALL);
+    clog_init("TestApp", CLOG_LVL_INFO);
+    fsync_errno = EIO;
+    CLOG_ERR("one");            /* lost, nothing torn */
+    fsync_errno = 0;
+    fflush_fails = 1;
+    CLOG_ERR("two");            /* the report fails */
+    CLOG_ERR("three");          /* and is repeated, on a new line */
+    fsync_errno = EIO;
+    CLOG_ERR("four");
+    fsync_errno = 0;
+    CLOG_ERR("five");           /* nothing torn any more */
+    fflush_fails = 1;
+    CLOG_ERR("six");            /* lost and torn */
+    CLOG_ERR("seven");          /* reported on a new line */
+    check(strcmp(unstamped("test_report.log"),
+                 "[][ERR] one\n" LOST1 "[][ERR] two\n"
+                 "\n" LOST1 "[][ERR] three\n[][ERR] four\n"
+                 LOST1 "[][ERR] five\n[][ERR] six\n"
+                 "\n" LOST1 "[][ERR] seven\n") == 0,
+          "a failed report is repeated until one gets through");
+
+    fflush_fails = 1;
+    CLOG_ERR("eight");          /* lost and torn, when the log is replaced */
+    clog_init("TestApp", CLOG_LVL_INFO);
+    fsync_errno = EIO;
+    CLOG_ERR("nine");
+    fsync_errno = 0;
+    CLOG_ERR("ten");
+    clog_shutdown();
+    clog_set_flush(CLOG_FLUSH_NONE);
+    check(strcmp(unstamped("test_report.log"),
+                 "[][ERR] nine\n" LOST1 "[][ERR] ten\n") == 0,
+          "a new log has nothing lost or torn");
+    remove("test_report.log");
+}
+
+#define MISSING "clog: the end of the log may be missing\n"
+
+/* One line, then a shutdown with these failures; stderr is returned in err */
+static void ending(int flush_mode, int sync_error, int flushes, int closes,
+                   char *err, int size)
+{
+    int old;
+
+    clog_set_file("test_end.log");
+    clog_set_flush(flush_mode);
+    clog_init("TestApp", CLOG_LVL_INFO);
+    fsync_errno = sync_error;
+    CLOG_ERR("one");
+    fsync_errno = 0;
+    fflush_fails = flushes;
+    fclose_fails = closes;
+    old = catch_stderr();
+    clog_shutdown();
+    stderr_back(old, err, size);
+    fflush_fails = fclose_fails = 0;
+    clog_set_flush(CLOG_FLUSH_NONE);
+}
+
+/* Lines lost at the end of a run */
+static void test_lost_at_end(void)
+{
+    char err[256];
+
+    ending(CLOG_FLUSH_ALL, EIO, 0, 0, err, (int)sizeof(err));
+    check(strcmp(unstamped("test_end.log"), "[][ERR] one\n" LOST1) == 0 &&
+          err[0] == '\0', "shutdown reports a lost line");
+    ending(CLOG_FLUSH_NONE, 0, 1, 0, err, (int)sizeof(err));
+    check(strcmp(unstamped("test_end.log"),
+                 "[][ERR] one\n\n" LOST1) == 0 && err[0] == '\0',
+          "and a failed last flush");
+    ending(CLOG_FLUSH_NONE, 0, 2, 0, err, (int)sizeof(err));
+    check(strcmp(err, MISSING) == 0, "a report that fails shows on stderr");
+    ending(CLOG_FLUSH_NONE, 0, 0, 1, err, (int)sizeof(err));
+    check(strcmp(err, MISSING) == 0, "so does a failed close");
+    ending(CLOG_FLUSH_NONE, 0, 0, 0, err, (int)sizeof(err));
+    check(err[0] == '\0', "a good ending says nothing");
+    remove("test_end.log");
+
+    /* Linux: a full disk that shows only when stdio's buffer is written */
+    if (access("/dev/full", W_OK) == 0) {
+        int old;
+
+        clog_set_file("/dev/full");
+        clog_init("TestApp", CLOG_LVL_INFO);
+        CLOG_ERR("one");
+        old = catch_stderr();
+        clog_shutdown();
+        stderr_back(old, err, (int)sizeof(err));
+        check(strcmp(err, MISSING) == 0, "a full disk at the end shows too");
+    }
+}
+/* clog_init in append mode over a file holding before */
+static int appends(const char *before, const char *after)
+{
+    char buf[2048];
+    FILE *f = fopen("append_end.log", "w");
+
+    if (f == NULL)
+        return 0;
+    fputs(before, f);
+    fclose(f);
+    clog_set_file("append_end.log");
+    clog_set_append(1);
+    clog_init("TestApp", CLOG_LVL_INFO);
+    clog_shutdown();
+    clog_set_append(0);
+    read_file("append_end.log", buf, (int)sizeof(buf));
+    remove("append_end.log");
+    return strcmp(buf, after) == 0;
+}
+
+static void test_append_line_ends(void)
+{
+    int fds = open_fds();
+
+    check(appends("", "--- new run: TestApp ---\n"),
+          "an empty file gets no empty line");
+    check(appends("whole\n", "whole\n--- new run: TestApp ---\n"),
+          "nor does a file that ends a line");
+    check(appends("cut li", "cut li\n--- new run: TestApp ---\n"),
+          "a cut last line is ended before the mark");
+    check(appends("x", "x\n--- new run: TestApp ---\n"),
+          "even a line of one character");
+    check(open_fds() == fds, "reading the last line leaves nothing open");
+}
+
+/* A file size limit stands in for a full disk */
+static void test_lost_lines(void)
+{
+    char buf[2048];
+    struct rlimit old, cap;
+    const char *note;
+    int len;
+
+    signal(SIGXFSZ, SIG_IGN);
+    clog_set_file("test_lost.log");
+    clog_set_flush(CLOG_FLUSH_ALL);
+    clog_init("TestApp", CLOG_LVL_INFO);
+    CLOG_ERR("first");
+    len = read_file("test_lost.log", buf, (int)sizeof(buf));
+    getrlimit(RLIMIT_FSIZE, &old);
+    cap = old;
+    cap.rlim_cur = (rlim_t)len;
+    setrlimit(RLIMIT_FSIZE, &cap);
+    CLOG_ERR("one");
+    CLOG_ERR("two");
+    setrlimit(RLIMIT_FSIZE, &old);
+    CLOG_ERR("kept");
+    CLOG_ERR("more");
+    clog_shutdown();
+    clog_set_flush(CLOG_FLUSH_NONE);
+
+    read_file("test_lost.log", buf, (int)sizeof(buf));
+    note = strstr(buf, "][WRN] clog: lines lost: 2\n[");
+    check(note != NULL && strstr(note, "][ERR] kept\n") != NULL,
+          "lost lines are reported before the next line");
+    check(note != NULL && strstr(note + 20, "lines lost") == NULL,
+          "and only once");
+    remove("test_lost.log");
+}
+
+/* The limit falls inside a line: the report must not be glued to the part
+   that got out */
+static void test_torn_line(void)
+{
+    char buf[2048];
+    struct rlimit old, cap;
+    const char *note;
+    int len;
+
+    clog_set_file("test_torn.log");
+    clog_set_flush(CLOG_FLUSH_ALL);
+    clog_init("TestApp", CLOG_LVL_INFO);
+    CLOG_ERR("first");
+    len = read_file("test_torn.log", buf, (int)sizeof(buf));
+    getrlimit(RLIMIT_FSIZE, &old);
+    cap = old;
+    cap.rlim_cur = (rlim_t)(len + 10);
+    setrlimit(RLIMIT_FSIZE, &cap);
+    CLOG_ERR("torn");
+    CLOG_ERR("gone");
+    setrlimit(RLIMIT_FSIZE, &old);
+    CLOG_ERR("kept");
+    clog_shutdown();
+    clog_set_flush(CLOG_FLUSH_NONE);
+
+    read_file("test_torn.log", buf, (int)sizeof(buf));
+    note = strstr(buf, "][WRN] clog: lines lost: 2\n[");
+    check(note != NULL && note - buf > len + 10 && note[-9] == '[' &&
+          note[-10] == '\n',
+          "the report after a torn line starts a line of its own");
+    remove("test_torn.log");
+}
+
+/* A line stdio cannot write, without a flush asked for, is counted too */
+static void test_lost_unflushed(void)
+{
+    static char buf[32768];
+    char line[201];
+    struct rlimit old, cap;
+    const char *note;
+    int i;
+
+    memset(line, 'x', sizeof(line) - 1);
+    line[sizeof(line) - 1] = '\0';
+    clog_set_file("test_full.log");
+    clog_init("TestApp", CLOG_LVL_INFO);
+    getrlimit(RLIMIT_FSIZE, &old);
+    cap = old;
+    cap.rlim_cur = 0;
+    setrlimit(RLIMIT_FSIZE, &cap);
+    for (i = 0; i < 100; i++)   /* past any stdio buffer */
+        CLOG_ERR("%s", line);
+    setrlimit(RLIMIT_FSIZE, &old);
+    CLOG_ERR("kept");
+    clog_shutdown();
+
+    read_file("test_full.log", buf, (int)sizeof(buf));
+    note = strstr(buf, "][WRN] clog: lines lost: ");
+    check(note != NULL && strstr(note, "][ERR] kept\n") != NULL,
+          "a line lost without flushing is reported");
+    remove("test_full.log");
+}
+
+/* Lines and then a report of how many of them count as lost */
+static int lost_after_fsync_error(int error)
+{
+    char buf[2048];
+    const char *note;
+
+    clog_set_file("test_fsync.log");
+    clog_set_flush(CLOG_FLUSH_ALL);
+    clog_init("TestApp", CLOG_LVL_INFO);
+    fsync_errno = error;
+    CLOG_ERR("one");
+    fsync_errno = 0;
+    CLOG_ERR("two");
+    clog_shutdown();
+    clog_set_flush(CLOG_FLUSH_NONE);
+
+    read_file("test_fsync.log", buf, (int)sizeof(buf));
+    remove("test_fsync.log");
+    note = strstr(buf, "clog: lines lost: ");
+    return note == NULL ? 0 : atoi(note + strlen("clog: lines lost: "));
+}
+
+static void test_fsync_errors(void)
+{
+    check(lost_after_fsync_error(EIO) == 1, "a failed fsync counts the line");
+    check(lost_after_fsync_error(EINVAL) == 0 &&
+          lost_after_fsync_error(ENOTSUP) == 0,
+          "a file that cannot be synced loses nothing");
+}
+
+/* The sink stays set across clog_shutdown and clog_init until NULL */
+static void test_sink_lifetime(void)
+{
+    static int token;
+
+    sink_action = SINK_LOGS;
+    sink_calls = 0;
+    clog_set_file("test_life.log");
+    clog_init("TestApp", CLOG_LVL_INFO);
+    clog_set_network_sink(acting_sink, &token);     /* while open */
+    CLOG_ERR("a");
+    check(sink_calls == 1, "a sink set while the log is open is called");
+    clog_shutdown();
+    CLOG_ERR("closed");
+    clog_init("TestApp", CLOG_LVL_INFO);
+    sink_data = NULL;
+    CLOG_ERR("b");
+    check(sink_calls == 2 && sink_data == &token,
+          "it and its user_data stay for the next log");
+    clog_set_network_sink(NULL, NULL);
+    CLOG_ERR("c");
+    check(sink_calls == 2, "NULL removes it");
+    clog_shutdown();
+    remove("test_life.log");
+}
+
+/* 255 characters fit: 16 of prefix and 239 more.  The sink's length shows
+   a cut one too late, which the file cannot. */
+static void test_long_line(void)
+{
+    char big[600], buf[2048];
+    int len, n;
+
+    memset(big, 'x', sizeof(big) - 1);
+    big[sizeof(big) - 1] = '\0';
+    clog_set_file("test_long.log");
+    clog_init("TestApp", CLOG_LVL_INFO);
+    clog_set_network_sink(test_sink, NULL);
+    clock_back = 100;
+    CLOG_ERR("%s", big);
+    n = sink_len;
+    big[240] = '\0';
+    CLOG_ERR("%s", big);
+    clock_back = 0;
+    clog_set_network_sink(NULL, NULL);
+    clog_shutdown();
+
+    len = read_file("test_long.log", buf, (int)sizeof(buf));
+    check(len == 512 && buf[254] == 'x' && buf[255] == '\n' && n == 255 &&
+          sink_len == 255, "a long line is cut at 255 characters");
+    remove("test_long.log");
+}
+
+/* vsnprintf cannot convert this wide character in the C locale */
+static void test_unformattable(void)
+{
+    static const wchar_t bad[] = { 0x100, 0 };
+    const char *fmt = "abc %ls";    /* not checked as C89 */
+    char buf[2048];
+
+    clog_set_file("test_bad.log");
+    clog_init("TestApp", CLOG_LVL_INFO);
+    clock_back = 100;
+    clog_write(CLOG_LVL_ERR, fmt, bad);
+    clock_back = 0;
+    clog_shutdown();
+
+    read_file("test_bad.log", buf, (int)sizeof(buf));
+    check(strcmp(buf, "[       0][ERR] \n") == 0,
+          "a message that cannot be formatted leaves the prefix");
+    remove("test_bad.log");
+}
+
 int main(void)
 {
+    test_shutdown_before_init();    /* first: nothing has been opened */
+    test_write_before_init();
+    test_default_stderr();          /* before anything closes a file */
     test_init_success();
     test_output_format();
     test_level_filtering();
     test_double_shutdown();
-    test_write_before_init();
-    test_shutdown_before_init();
-    test_level_name();
     test_custom_file();
     test_set_file_after_init();
     test_set_file_null_revert();
     test_set_append();
     test_set_append_after_init();
     test_set_flush_modes();
-    test_timestamp_after_sleep();
+    test_timestamps();
+    test_clock_set_back();
+    test_sink_reentry();
     test_network_sink();
     test_runtime_level_change();
     test_double_init();
+    test_reinit_and_null();
+    test_unwritable();
+    test_lost_lines();
+    test_torn_line();
+    test_lost_unflushed();
+    test_lost_report();
+    test_lost_at_end();
+    test_append_line_ends();
+    test_fsync_errors();
+    test_sink_lifetime();
+    test_long_line();
+    test_unformattable();
 
     fprintf(stderr, "\n%d failure(s)\n", failures);
+
     return failures > 0 ? 1 : 0;
 }

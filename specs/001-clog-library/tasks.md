@@ -1,5 +1,8 @@
 # Tasks: clog Logging Library
 
+> History: the design as first written. It no longer matches the code. For how
+> clog behaves now, read `include/clog.h` and `docs/usage.md` at the root of the repository.
+
 **Input**: Design documents from `/specs/001-clog-library/`
 **Prerequisites**: plan.md (required), spec.md (required), research.md, data-model.md, contracts/
 

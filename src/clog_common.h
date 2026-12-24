@@ -1,9 +1,5 @@
-/*
- * clog_common.h — private: settings, setters, level names and line building
- * shared by the two backends.  It defines public functions, so include it
- * from exactly one of them.  A header rather than a .c file, so that
- * builds which compile one backend by name keep working.
- */
+/* clog_common.h — private.  It defines public functions, so one backend
+   includes it: a header, so that builds which name one backend keep working. */
 
 #ifndef CLOG_COMMON_H
 #define CLOG_COMMON_H
@@ -19,9 +15,33 @@ static struct {
     const char       *custom_file;
     int               append;
     int               flush_mode;
+    int               lost;             /* lines the file did not take */
+    int               torn;             /* and one may be partly written */
     ClogNetworkSink   net_sink;
     void             *net_sink_data;
 } clog_cfg;
+/* Set while a line is being handled, so that a sink cannot recurse */
+static volatile int clog_in_write;
+
+/* Macros, here and below, so that the 68000 pays for no extra call */
+#define CLOG_SKIP(level)                                                    \
+    (clog_in_write || !clog_cfg.initialized || (level) > clog_cfg.min_level)
+
+#define CLOG_WANTS_FLUSH(level)                                             \
+    (clog_cfg.flush_mode == CLOG_FLUSH_ALL ||                               \
+     (clog_cfg.flush_mode == CLOG_FLUSH_ERRORS && (level) <= CLOG_LVL_WARN))
+
+/* The three-letter tag in a line */
+#define CLOG_TAG(level)                                                     \
+    ((level) == CLOG_LVL_ERR  ? "ERR" : (level) == CLOG_LVL_WARN ? "WRN" :  \
+     (level) == CLOG_LVL_INFO ? "INF" :                                     \
+     (level) == CLOG_LVL_DBG  ? "DBG" : "???")
+
+/* Appending: between runs, after a line ending if the file needs one */
+#define CLOG_RUN_MARK "%s--- new run: %.31s ---"
+
+/* Written before the next line once writing works again */
+#define CLOG_LOST_LINE "[%8lu][WRN] clog: lines lost: %d"
 
 int clog_set_append(int enable)
 {
@@ -31,9 +51,12 @@ int clog_set_append(int enable)
     return 0;
 }
 
-void clog_set_level(ClogLevel level)
+int clog_set_level(ClogLevel level)
 {
+    if (!clog_cfg.initialized)
+        return -1;
     clog_cfg.min_level = level;
+    return 0;
 }
 
 int clog_set_file(const char *filename)
@@ -46,7 +69,8 @@ int clog_set_file(const char *filename)
 
 int clog_set_flush(int mode)
 {
-    if (clog_cfg.initialized)
+    if (clog_cfg.initialized ||
+        mode < CLOG_FLUSH_NONE || mode > CLOG_FLUSH_ERRORS)
         return -1;
     clog_cfg.flush_mode = mode;
     return 0;
@@ -58,39 +82,21 @@ void clog_set_network_sink(ClogNetworkSink fn, void *user_data)
     clog_cfg.net_sink_data = user_data;
 }
 
-const char *clog_level_name(ClogLevel level)
-{
-    switch (level) {
-    case CLOG_LVL_ERR:  return "ERR";
-    case CLOG_LVL_WARN: return "WRN";
-    case CLOG_LVL_INFO: return "INF";
-    case CLOG_LVL_DBG:  return "DBG";
-    default:            return "???";
-    }
-}
-
-/* Build "[ms][LVL] message" in buf (size bytes), cut to fit, and hand it to
- * the network sink (before the file write, so it survives a crash).  Sets
- * msg_len, or -1 if not even the prefix fits.  Use in clog_write only: it
- * reads the arguments after fmt.  A macro, not a function, so that an
- * unoptimised 68000 build pays for no extra call or stack. */
+/* For clog_write only (it reads the arguments after fmt): build the line in
+ * buf, cut to fit, and hand it to the sink before the file write, to survive
+ * a crash.  Then check clog_cfg.initialized: the sink may shut down. */
 #define CLOG_FORMAT_LINE(buf, size, ms, level, fmt, msg_len)                \
     do {                                                                    \
         va_list ap;                                                         \
-        int body_len;                                                       \
-        int avail;                                                          \
+        int body_len, avail;                                                \
                                                                             \
-        msg_len = snprintf(buf, size, "[%lu][%s] ", ms,                     \
-                           clog_level_name(level));                         \
-        if (msg_len < 0 || msg_len >= (size)) {                             \
-            msg_len = -1;                                                   \
-            break;                                                          \
-        }                                                                   \
+        /* at most 28 characters, so it always fits */                      \
+        msg_len = snprintf(buf, size, "[%8lu][%s] ", ms,                    \
+                           CLOG_TAG(level));                         \
         avail = (size) - msg_len;                                           \
         va_start(ap, fmt);                                                  \
         body_len = vsnprintf(buf + msg_len, (size_t)avail, fmt, ap);        \
         va_end(ap);                                                         \
-        /* vsnprintf returns chars that would be written; cap to buffer */  \
         if (body_len < 0) body_len = 0;                                     \
         if (body_len >= avail) body_len = avail - 1;                        \
         msg_len += body_len;                                                \

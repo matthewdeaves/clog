@@ -21,7 +21,7 @@ import sys
 
 import lizard
 
-CCN, LINES, PARAMS = 15, 80, 7      # branches + 1, code lines, parameters
+CCN, LINES, PARAMS = 15, 60, 7      # branches + 1, lines, parameters
 DUPLICATE_PERCENT = 2.0
 SOURCES = ['src', 'include']
 PUBLIC = ['include/clog.h']         # headers whose functions are the API
@@ -62,7 +62,7 @@ def measure(paths):
         path = os.path.relpath(info.filename, ROOT)
         for fn in info.function_list:
             key = path + ':' + fn.name
-            size = (fn.cyclomatic_complexity, fn.nloc, fn.parameter_count)
+            size = (fn.cyclomatic_complexity, fn.length, fn.parameter_count)
             found[key] = max(found.get(key, (0, 0, 0)), size)
     return found
 
