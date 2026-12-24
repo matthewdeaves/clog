@@ -189,6 +189,15 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
     endforeach()
 endif()
 
+# The cost of a log call on a 68000, where a GameKit checkout is at hand
+set(GAMEKIT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../gamekit" CACHE PATH
+    "A GameKit checkout, for its 68000 simulator")
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR AND CLOG_BUILD_TESTS
+   AND CMAKE_SYSTEM_NAME STREQUAL "Retro68"
+   AND EXISTS ${GAMEKIT_DIR}/tools/sim68k/sim.c)
+    include(tests/cycles.cmake)
+endif()
+
 # cmake --build <dir> --target health: the 600 lines, function sizes (lizard),
 # dead code and other findings (cppcheck, clang-tidy, shellcheck) and clones of
 # 10 lines or more (jscpd).  Only when clog is the project, so that the name is
