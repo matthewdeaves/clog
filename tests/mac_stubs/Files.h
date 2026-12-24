@@ -23,16 +23,13 @@ typedef struct {
 #define fsRdWrPerm 3
 #define fsFromLEOF 2
 
-OSErr Create(const unsigned char *name, short vref, long creator, long type);
-OSErr FSOpen(const unsigned char *name, short vref, short *ref);
-OSErr GetFInfo(const unsigned char *name, short vref, FInfo *info);
+OSErr Create(const unsigned char *n, short v, long c, long t);
+OSErr FSOpen(const unsigned char *n, short v, short *ref);
+OSErr GetFInfo(const unsigned char *n, short v, FInfo *info);
 /* Carbon spellings */
-OSErr HCreate(short vref, long dir, const unsigned char *name,
-              long creator, long type);
-OSErr HOpenDF(short vref, long dir, const unsigned char *name,
-              char perm, short *ref);
-OSErr HGetFInfo(short vref, long dir, const unsigned char *name,
-                FInfo *info);
+OSErr HCreate(short v, long d, const unsigned char *n, long c, long t);
+OSErr HOpenDF(short v, long d, const unsigned char *n, char p, short *ref);
+OSErr HGetFInfo(short v, long d, const unsigned char *n, FInfo *info);
 OSErr FSClose(short ref);
 OSErr FSRead(short ref, long *count, void *buf);
 OSErr GetVRefNum(short ref, short *vref);
@@ -40,7 +37,7 @@ OSErr FSWrite(short ref, long *count, const void *buf);
 OSErr SetFPos(short ref, short mode, long off);
 OSErr SetEOF(short ref, long eof);
 OSErr GetEOF(short ref, long *eof);
-OSErr FlushVol(const unsigned char *name, short vref);
+OSErr FlushVol(const unsigned char *n, short v);
 OSErr PBFlushFileSync(ParamBlockRec *pb);
 
 #endif

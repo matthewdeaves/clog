@@ -115,6 +115,7 @@ void clog_shutdown(void)
         return;
 
     /* a full disk may show only as a buffer is written */
+    /* cppcheck-suppress knownConditionTrueFalse ; the Mac has no drain */
     if (clog_port_drain() != 0)
         clog_cfg.lost++;
     if (clog_cfg.lost)
@@ -132,7 +133,7 @@ void clog_write(ClogLevel level, const char *fmt, ...)
     static char buf[CLOG_BUF_SIZE];
     unsigned long ms;
     va_list ap;
-    int len, room, body, how;
+    int len, room, body;
 
     if (in_write || !clog_cfg.initialized || level > clog_cfg.min_level)
         return;
@@ -159,6 +160,8 @@ void clog_write(ClogLevel level, const char *fmt, ...)
 
     /* and it may have shut the log down */
     if (clog_cfg.initialized) {
+        int how;
+
         if (clog_cfg.lost)
             clog_report_lost(ms);
         buf[len++] = CLOG_EOL[0];       /* where the NUL was */

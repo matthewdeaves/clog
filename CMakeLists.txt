@@ -45,12 +45,17 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
    AND NOT CMAKE_SYSTEM_NAME MATCHES "Retro68|RetroPPC|RetroCarbon")
     enable_testing()
     # The POSIX backend over a clock the test can set back, an fsync it can
-    # count and an fflush and an fclose it can fail
+    # count and an fflush, an fclose and an fwrite it can fail
     add_library(clog_faked STATIC src/clog_posix.c)
     target_include_directories(clog_faked PUBLIC include)
-    target_compile_definitions(clog_faked PRIVATE
-                               gettimeofday=fake_gettimeofday fsync=fake_fsync
-                               fflush=fake_fflush fclose=fake_fclose)
+    if(CMAKE_C_FLAGS MATCHES "mull")
+        target_compile_options(clog_faked PRIVATE
+                               -include ${CMAKE_CURRENT_SOURCE_DIR}/tests/fakes.h)
+    else()
+        target_compile_definitions(clog_faked PRIVATE
+            gettimeofday=fake_gettimeofday fsync=fake_fsync
+            fflush=fake_fflush fclose=fake_fclose fwrite=fake_fwrite)
+    endif()
     add_executable(test_clog tests/test_clog.c)
     target_link_libraries(test_clog clog_faked)
     add_test(NAME test_clog COMMAND test_clog)
@@ -176,22 +181,46 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
 endif()
 
 # cmake --build <dir> --target health: the 600 lines, function sizes (lizard),
-# dead code (cppcheck) and clones of 10 lines or more (jscpd).  Only when clog is the
-# project, so that the name is not taken from a project that adds clog.
+# dead code and other findings (cppcheck, clang-tidy, shellcheck) and clones of
+# 10 lines or more (jscpd).  Only when clog is the project, so that the name is
+# not taken from a project that adds clog.
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR
    AND NOT CMAKE_SYSTEM_NAME MATCHES "Retro68|RetroPPC|RetroCarbon")
     # complexity 15, 60 lines, 7 parameters; no clone at all.
+    # The analyzer is told to look into headers: clog_write is in one.
+    # One file a run: clang-tidy 18 invents a va_list finding in the second.
     # staticFunction is off: it asks for clog_shutdown to be static, which is
     # public and used by programs.
+    set(tidy)
+    foreach(file src/clog_posix.c src/clog_mac.c tests/test_clog.c
+                 tests/test_clog_mac.c)
+        list(APPEND tidy COMMAND clang-tidy --quiet --warnings-as-errors=* ${file}
+             -- -std=gnu89 -Iinclude -Itests/mac_stubs -Wno-multichar
+             -Xclang -analyzer-opt-analyze-headers)
+    endforeach()
     add_custom_target(health
         COMMAND ${CMAKE_COMMAND} -P tools/line_limit.cmake
         COMMAND lizard -C 15 -L 60 -a 7 --warnings_only src include
         COMMAND cppcheck --quiet --error-exitcode=1 --enable=unusedFunction
                 --check-level=exhaustive --suppress=staticFunction
                 --suppress-xml=tools/cppcheck-unused.xml -Iinclude src
+        COMMAND cppcheck --quiet --error-exitcode=1 --inline-suppr --std=c89
+                --enable=warning,style,performance,portability
+                --check-level=exhaustive --suppress=missingIncludeSystem
+                -Iinclude -Itests/mac_stubs src tests
+        ${tidy}
+        COMMAND clang-tidy --quiet --warnings-as-errors=* tests/test_strip.c
+                -- -std=gnu89 -Iinclude -DCLOG_STRIP
+        COMMAND shellcheck tests/old_gcc.sh
         COMMAND jscpd --min-lines 10 --ignore-identifiers --threshold 0
                 --reporters console
                 src include
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         VERBATIM)
+endif()
+
+# cmake --build <dir> --target mutants: mutation testing (tools/mutants.cmake)
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+    add_custom_target(mutants COMMAND ${CMAKE_COMMAND} -DBIN=${CMAKE_BINARY_DIR}/mutants -DMIN=80 -P tools/mutants.cmake
+                      WORKING_DIRECTORY ${CMAKE_SOURCE_DIR} USES_TERMINAL)
 endif()

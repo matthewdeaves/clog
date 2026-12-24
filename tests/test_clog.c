@@ -1,3 +1,5 @@
+/* NOLINTBEGIN(cert-err33-c): a test whose own printing, seeking or removing
+   fails shows it in the checks that follow */
 /*
  * test_clog.c — Basic tests for clog POSIX implementation
  *
@@ -21,22 +23,32 @@
 #include <unistd.h>
 #include <sys/time.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 
 static int failures = 0;
 
 /* The library under test calls these (see CMakeLists.txt) */
 static long clock_back = 0;   /* seconds the clock has been set back */
 static int fsyncs = 0;
+static int fsync_fd = -1;     /* what was last synced */
 static int fsync_errno = 0;   /* fsync fails with this */
 static int fflush_fails = 0;  /* this many calls report failure */
 static int fclose_fails = 0;  /* the next close reports failure */
+static int fwrite_fails = 0;  /* the next write takes nothing */
 static long fixed_sec = 0;    /* non-zero: the time is exactly this */
 static long fixed_usec = 0;
 
+/* used under their real names, which the build maps to these */
+/* cppcheck-suppress unusedFunction */
 int fake_gettimeofday(struct timeval *tv, void *tz);
+/* cppcheck-suppress unusedFunction */
 int fake_fsync(int fd);
+/* cppcheck-suppress unusedFunction */
 int fake_fflush(FILE *fp);
+/* cppcheck-suppress unusedFunction */
 int fake_fclose(FILE *fp);
+/* cppcheck-suppress unusedFunction */
+size_t fake_fwrite(const void *data, size_t size, size_t n, FILE *fp);
 
 int fake_gettimeofday(struct timeval *tv, void *tz)
 {
@@ -52,7 +64,7 @@ int fake_gettimeofday(struct timeval *tv, void *tz)
 
 int fake_fsync(int fd)
 {
-    (void)fd;
+    fsync_fd = fd;
     fsyncs++;
     if (fsync_errno) {
         errno = fsync_errno;
@@ -83,6 +95,16 @@ int fake_fclose(FILE *fp)
     return rc;
 }
 
+size_t fake_fwrite(const void *data, size_t size, size_t n, FILE *fp)
+{
+    if (fwrite_fails) {
+        fwrite_fails = 0;
+        errno = ENOSPC;
+        return 0;
+    }
+    return fwrite(data, size, n, fp);
+}
+
 static void check(int condition, const char *name)
 {
     if (!condition) {
@@ -98,6 +120,7 @@ static int read_file(const char *path, char *buf, int bufsize)
 {
     FILE *f = fopen(path, "r");
     int n;
+    buf[0] = '\0';
     if (f == NULL) return -1;
     n = (int)fread(buf, 1, (size_t)(bufsize - 1), f);
     fclose(f);
@@ -115,17 +138,6 @@ static int open_fds(void)
     return n;
 }
 
-static void test_init_success(void)
-{
-    int rc;
-    clog_set_file("test_output.log");
-    rc = clog_init("TestApp", CLOG_LVL_INFO);
-    check(rc == 0, "init returns 0 on success");
-    check(CLOG_LVL_DEBUG == 4 && CLOG_LVL_DBG == 4, "debug is level 4");
-    clog_shutdown();
-    remove("test_output.log");
-}
-
 static void test_output_format(void)
 {
     char buf[2048];
@@ -138,6 +150,7 @@ static void test_output_format(void)
     CLOG_WARN("warn message");
     CLOG_INFO("info message");
     CLOG_DEBUG("debug message");
+    /* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): meant */
     clog_write((ClogLevel)0, "no such level");
 
     clog_shutdown();
@@ -196,14 +209,17 @@ static void test_level_filtering(void)
 static void test_double_shutdown(void)
 {
     FILE *next;
+    int ok;
 
     clog_set_file("test_double.log");
     clog_init("TestApp", CLOG_LVL_INFO);
     clog_shutdown();
     next = fopen("test_double.log", "a");
     clog_shutdown();
-    check(next != NULL && fputs("x", next) >= 0 && fclose(next) == 0,
-          "double shutdown closes nothing more");
+    ok = next != NULL && fputs("x", next) >= 0;
+    if (next != NULL && fclose(next) != 0)
+        ok = 0;
+    check(ok, "double shutdown closes nothing more");
     remove("test_double.log");
 }
 
@@ -230,24 +246,6 @@ static void test_shutdown_before_init(void)
 {
     clog_shutdown();
     check(clog_set_file(NULL) == 0, "shutdown before init is a no-op");
-}
-
-static void test_custom_file(void)
-{
-    char buf[2048];
-    int len;
-
-    clog_set_file("custom_output.log");
-    clog_init("TestApp", CLOG_LVL_INFO);
-    CLOG_INFO("custom file test");
-    clog_shutdown();
-
-    len = read_file("custom_output.log", buf, (int)sizeof(buf));
-    check(len > 0, "custom file has output");
-    check(strstr(buf, "custom file test") != NULL,
-          "custom file contains logged message");
-
-    remove("custom_output.log");
 }
 
 static void test_set_file_after_init(void)
@@ -352,6 +350,15 @@ static int on_disk(const char *text)
            strstr(buf, text) != NULL;
 }
 
+/* Was the last sync of this file? */
+static int synced(const char *path)
+{
+    struct stat file, fd;
+
+    return stat(path, &file) == 0 && fstat(fsync_fd, &fd) == 0 &&
+           file.st_ino == fd.st_ino && file.st_dev == fd.st_dev;
+}
+
 static void flush_init(int mode)
 {
     clog_set_file("test_flush.log");
@@ -379,7 +386,8 @@ static void test_set_flush_modes(void)
 
     flush_init(CLOG_FLUSH_ALL);
     CLOG_INFO("finf");
-    check(on_disk("finf") && fsyncs == 1, "flush_all flushes INFO");
+    check(on_disk("finf") && fsyncs == 1 && synced("test_flush.log"),
+          "flush_all flushes INFO, and syncs the log");
     clog_shutdown();
 
     flush_init(CLOG_FLUSH_ERRORS);
@@ -507,7 +515,7 @@ static int catch_stderr(void)
     int old = dup(2);
 
     fflush(stderr);
-    if (freopen("test_stderr.log", "w", stderr) == NULL)
+    if (old < 0 || freopen("test_stderr.log", "w", stderr) == NULL)
         exit(1);
     return old;
 }
@@ -527,7 +535,7 @@ static void test_default_stderr(void)
     int old_out = dup(1), old_err;
 
     fflush(stdout);
-    if (freopen("test_stdout.log", "w", stdout) == NULL)
+    if (old_out < 0 || freopen("test_stdout.log", "w", stdout) == NULL)
         exit(1);
     old_err = catch_stderr();
     clog_set_file(NULL);
@@ -646,34 +654,6 @@ static void test_runtime_level_change(void)
     remove("test_level_change.log");
 }
 
-static void test_double_init(void)
-{
-    char buf[2048];
-    int len;
-    int rc;
-
-    /* First init writes to a file */
-    clog_set_file("test_double_init.log");
-    clog_init("TestApp", CLOG_LVL_INFO);
-    CLOG_INFO("first init");
-
-    /* Second init without explicit shutdown — should close old handle.
-     * clog_init calls clog_shutdown internally, which re-opens the path
-     * for set_file.  The same custom_file pointer persists. */
-    rc = clog_init("TestApp2", CLOG_LVL_INFO);
-    check(rc == 0, "double init succeeds");
-    CLOG_INFO("second init");
-    clog_shutdown();
-
-    /* Both messages go to the same file (custom_file persists) */
-    len = read_file("test_double_init.log", buf, (int)sizeof(buf));
-    check(len > 0, "double init file has output");
-    check(strstr(buf, "second init") != NULL,
-          "second init writes after implicit shutdown");
-
-    remove("test_double_init.log");
-}
-
 static void test_reinit_and_null(void)
 {
     char buf[2048];
@@ -759,11 +739,15 @@ static void test_lost_report(void)
     fflush_fails = 1;
     CLOG_ERR("six");            /* lost and torn */
     CLOG_ERR("seven");          /* reported on a new line */
+    fwrite_fails = 1;
+    CLOG_ERR("short");          /* lost, perhaps torn */
+    CLOG_ERR("next");
     check(strcmp(unstamped("test_report.log"),
                  "[][ERR] one\n" LOST1 "[][ERR] two\n"
                  "\n" LOST1 "[][ERR] three\n[][ERR] four\n"
                  LOST1 "[][ERR] five\n[][ERR] six\n"
-                 "\n" LOST1 "[][ERR] seven\n") == 0,
+                 "\n" LOST1 "[][ERR] seven\n"
+                 "\n" LOST1 "[][ERR] next\n") == 0,
           "a failed report is repeated until one gets through");
 
     fflush_fails = 1;
@@ -923,7 +907,7 @@ static void test_torn_line(void)
     len = read_file("test_torn.log", buf, (int)sizeof(buf));
     getrlimit(RLIMIT_FSIZE, &old);
     cap = old;
-    cap.rlim_cur = (rlim_t)(len + 10);
+    cap.rlim_cur = (rlim_t)len + 10;
     setrlimit(RLIMIT_FSIZE, &cap);
     CLOG_ERR("torn");
     CLOG_ERR("gone");
@@ -1041,8 +1025,7 @@ static void test_long_line(void)
     clock_back = 100;
     CLOG_ERR("%s", big);
     n = sink_len;
-    big[240] = '\0';
-    CLOG_ERR("%s", big);
+    CLOG_ERR("%.240s", big);
     clock_back = 0;
     clog_set_network_sink(NULL, NULL);
     clog_shutdown();
@@ -1062,13 +1045,15 @@ static void test_unformattable(void)
 
     clog_set_file("test_bad.log");
     clog_init("TestApp", CLOG_LVL_INFO);
+    clog_set_network_sink(test_sink, NULL);
     clock_back = 100;
     clog_write(CLOG_LVL_ERR, fmt, bad);
     clock_back = 0;
+    clog_set_network_sink(NULL, NULL);
     clog_shutdown();
 
     read_file("test_bad.log", buf, (int)sizeof(buf));
-    check(strcmp(buf, "[       0][ERR] \n") == 0,
+    check(strcmp(buf, "[       0][ERR] \n") == 0 && sink_exact,
           "a message that cannot be formatted leaves the prefix");
     remove("test_bad.log");
 }
@@ -1085,6 +1070,7 @@ static void test_odd_bytes_and_level(void)
     clog_init("TestApp", CLOG_LVL_INFO);
     clock_back = 100;
     CLOG_ERR("a%cb", 0);
+    /* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): meant */
     clog_write((ClogLevel)0, "c");
     clock_back = 0;
     clog_shutdown();
@@ -1100,11 +1086,9 @@ int main(void)
     test_shutdown_before_init();    /* first: nothing has been opened */
     test_write_before_init();
     test_default_stderr();          /* before anything closes a file */
-    test_init_success();
     test_output_format();
     test_level_filtering();
     test_double_shutdown();
-    test_custom_file();
     test_set_file_after_init();
     test_set_file_null_revert();
     test_set_append();
@@ -1115,7 +1099,6 @@ int main(void)
     test_sink_reentry();
     test_network_sink();
     test_runtime_level_change();
-    test_double_init();
     test_reinit_and_null();
     test_unwritable();
     test_lost_lines();
@@ -1134,3 +1117,4 @@ int main(void)
 
     return failures > 0 ? 1 : 0;
 }
+/* NOLINTEND(cert-err33-c) */

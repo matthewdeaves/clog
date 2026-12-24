@@ -17,14 +17,23 @@ mkdir -p build && cd build && cmake .. && make && ctest --output-on-failure
 a third-party tool kept until the owner decides: not clog's code, leave them.
 
 CI also fails on: heap use (`test_no_heap_*`), 600 lines or more (`health`), a
-68k function over 448 bytes of stack, and a release tag that is not the
+68k function over 384 bytes of stack, and a release tag that is not the
 project's version.
 
-`cmake --build build --target health` needs `lizard` 1.24.3, `cppcheck` and
-`jscpd` 5.4.4: 60 lines and complexity 15 a function, no clone of 10 lines, no
-dead code. Sizes are lizard and not clang-tidy, which has no cyclomatic limit
-(its cognitive one fails other functions than this one did) and cannot read the
-Mac sources on a host.
+`cmake --build build --target health` (CI runs it) needs `lizard` 1.24.3,
+`cppcheck`, `clang-tidy`, `shellcheck` and `jscpd` 5.4.4: 60 lines and
+complexity 15 a function, no clone of 10 lines, no dead code, no finding. A
+finding is mended, or excused where it stands. Sizes are lizard and not
+clang-tidy, which has no cyclomatic limit.
+
+`cmake --build build --target mutants` (before a release; image
+`home-server/retro-ci:3-council`, Mull for clang 19) must catch 80 % of the
+changed programs. Every survivor is sorted: a test added (lost and torn state
+across `clog_init`, a short `fwrite`, the sink's NUL, which file is synced, the
+time of the shutdown report), code removed (a seek and an initial value in the
+Mac's `mark_run`), or `mull-ignore` on the line, where the behaviour is the
+same. What Mull cannot make, the build guards: a lost `va_end` (clang-tidy) and
+the line buffer on the stack (68k).
 
 Cross-compiling for 68k, PPC and Carbon: the commands are in
 [docs/usage.md](docs/usage.md#building-for-classic-mac), and only there.
@@ -33,6 +42,9 @@ Cross-compiling for 68k, PPC and Carbon: the commands are in
 
 clog writes log lines and knows nothing about who calls it: no networking, no
 application or library names in the sources.
+
+Every public function stays: `clog_set_append` has no user in the repos here,
+but a program of the owner's that is not on this machine calls it.
 
 ## Recent Changes
 
@@ -52,6 +64,7 @@ application or library names in the sources.
 - **POSIX impl** needs `_XOPEN_SOURCE 600` before includes (old C libraries); Darwin must not have it
 - **Under 600 lines total** across clog.h + clog_common.h + clog_posix.c + clog_mac.c
 - **Not interrupt-safe** — never call from ASR/notifier/ISR
+- **Plain functions, not macros,** between the common code and a backend: measured (x86-64, instructions a line) a Mac line 1727 -> 1745, POSIX 2291 -> 2004, a filtered one 42 -> 41, and the 68k -Os library 2299 -> 2217 bytes, so macros buy nothing
 
 ## Architecture
 
