@@ -76,12 +76,15 @@ returns to newlines:
 tr '\r' '\n' < "MyApp Log"
 ```
 
+The levels appear as `ERR`, `WRN`, `INF` and `DBG`, so to find warnings, search for
+`[WRN]`.
+
 ## Flushing
 
 Without flushing, the last lines can be lost in a crash, so while you are hunting
-one, use `CLOG_FLUSH_ALL`. On a Classic Mac,
-`FSWrite` alone does not promise that bytes reach the disk (Inside Macintosh
-IV).
+one, use `CLOG_FLUSH_ALL`. On a Classic Mac it can be more than the last lines:
+`FSWrite` alone does not promise that any byte, or the file's new length, reaches
+the disk (Inside Macintosh IV).
 
 ```c
 clog_set_flush(CLOG_FLUSH_ALL);     /* before clog_init */
@@ -119,16 +122,17 @@ On the other computer, run anything that prints what arrives. For UDP on port
 socat -u UDP-RECV:7356,reuseaddr -
 ```
 
-The rules for the network sink are in `clog.h`.
+The line that marks a new run in a file is not sent; there, a new run shows as
+the time starting again from 0. The rules for the network sink are in `clog.h`.
 
 ## Memory
 
 clog takes no heap of its own (on POSIX, stdio may). The only sizeable static is
 the line buffer: 256 bytes on POSIX, 384 on a Classic Mac. So a line, prefix
 included, holds at most 255 characters on POSIX and 383 on a Classic Mac, plus
-its line ending; a longer one is cut without a mark. On a 68000, clog's own functions use under 300 bytes of stack for
-a log call; the C library's `vsnprintf`, which formats the line, and your network
-sink need more.
+its line ending; a longer one is cut without a mark. On a 68000, clog's own
+functions use under 300 bytes of stack for a log call; the C library's
+`vsnprintf`, which formats the line, and your network sink need more.
 
 ## Building for Classic Mac
 
