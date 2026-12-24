@@ -171,15 +171,15 @@ endif()
 # project, so that the name is not taken from a project that adds clog.
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR
    AND NOT CMAKE_SYSTEM_NAME MATCHES "Retro68|RetroPPC|RetroCarbon")
-    # complexity 15, 60 lines, 7 parameters.  jscpd takes a share of all
-    # lines: 1.7 holds what the two backends share now (10 lines, 1.67%), so
-    # that another clone fails.
+    # complexity 15, 60 lines, 7 parameters; no clone at all.
+    # staticFunction is off: it asks for clog_shutdown to be static, which is
+    # public and used by programs.
     add_custom_target(health
         COMMAND lizard -C 15 -L 60 -a 7 --warnings_only src include
         COMMAND cppcheck --quiet --error-exitcode=1 --enable=unusedFunction
                 --check-level=exhaustive --suppress=staticFunction
                 --suppress-xml=tools/cppcheck-unused.xml -Iinclude src
-        COMMAND jscpd --min-lines 10 --ignore-identifiers --threshold 1.7
+        COMMAND jscpd --min-lines 10 --ignore-identifiers --threshold 0
                 --reporters console
                 src include
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}

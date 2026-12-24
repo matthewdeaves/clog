@@ -1073,6 +1073,28 @@ static void test_unformattable(void)
     remove("test_bad.log");
 }
 
+/* The sink's len bytes are the file's, a 0 among them too, as on a Mac; a
+   level that is none of the four has no tag */
+static void test_odd_bytes_and_level(void)
+{
+    static const char want[] = "[       0][ERR] a\0b\n[       0][???] c\n";
+    char buf[2048];
+    int len;
+
+    clog_set_file("test_odd.log");
+    clog_init("TestApp", CLOG_LVL_INFO);
+    clock_back = 100;
+    CLOG_ERR("a%cb", 0);
+    clog_write((ClogLevel)0, "c");
+    clock_back = 0;
+    clog_shutdown();
+
+    len = read_file("test_odd.log", buf, (int)sizeof(buf));
+    check(len == (int)sizeof(want) - 1 && memcmp(buf, want, sizeof(want)) == 0,
+          "every byte of a line is written; an unknown level is ???");
+    remove("test_odd.log");
+}
+
 int main(void)
 {
     test_shutdown_before_init();    /* first: nothing has been opened */
@@ -1106,6 +1128,7 @@ int main(void)
     test_sink_lifetime();
     test_long_line();
     test_unformattable();
+    test_odd_bytes_and_level();
 
     fprintf(stderr, "\n%d failure(s)\n", failures);
 

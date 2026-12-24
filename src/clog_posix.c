@@ -6,12 +6,13 @@
 #define _XOPEN_SOURCE 600
 #endif
 
+#define CLOG_BUF_SIZE 256
+#define CLOG_EOL "\n"
+
 #include "clog_common.h"
 #include <errno.h>
 #include <unistd.h>
 #include <sys/time.h>
-
-#define CLOG_BUF_SIZE 256
 
 static struct {
     struct timeval     start_time;
@@ -34,55 +35,29 @@ static const char *cut_line(FILE *fp, const char *path)
     return last == '\n' ? "" : "\n";
 }
 
-int clog_init(const char *app_name, ClogLevel level)
+static int clog_port_open(const char *app_name)
 {
-    if (clog_cfg.initialized)
-        clog_shutdown();
+    FILE *fp = stderr;
 
-    if (app_name == NULL)
-        return -1;
-
-    clog_cfg.min_level = level;
     gettimeofday(&clog_state.start_time, NULL);
-
     if (clog_cfg.custom_file != NULL) {
-        clog_state.fp = fopen(clog_cfg.custom_file,
-                              clog_cfg.append ? "a" : "w");
-        if (clog_state.fp == NULL)
+        fp = fopen(clog_cfg.custom_file, clog_cfg.append ? "a" : "w");
+        if (fp == NULL)
             return -1;
         if (clog_cfg.append &&
-            (fprintf(clog_state.fp, CLOG_RUN_MARK "\n",
-                     cut_line(clog_state.fp, clog_cfg.custom_file),
-                     app_name) < 0 ||
-             fflush(clog_state.fp) != 0)) {
-            fclose(clog_state.fp);
+            (fprintf(fp, CLOG_RUN_MARK,
+                     cut_line(fp, clog_cfg.custom_file), app_name) < 0 ||
+             fflush(fp) != 0)) {
+            fclose(fp);
             return -1;
         }
-    } else {
-        clog_state.fp = stderr;
     }
-
-    clog_cfg.lost = clog_cfg.torn = 0;
-    clog_cfg.initialized = 1;
+    clog_state.fp = fp;
     return 0;
 }
 
-/* Say how many lines were lost: on a new line, as part of one may have got out,
-   and after clearerr, without which macOS lets nothing more be written. */
-static void report_lost(unsigned long ms)
-{
-    clearerr(clog_state.fp);
-    if (fprintf(clog_state.fp, "%s" CLOG_LOST_LINE "\n",
-                clog_cfg.torn ? "\n" : "", ms, clog_cfg.lost) >= 0 &&
-        fflush(clog_state.fp) == 0) {
-        clog_cfg.lost = clog_cfg.torn = 0;
-    } else {
-        clog_cfg.torn = 1;
-    }
-}
-
 /* Milliseconds since clog_init; 0 if the clock was set back */
-static unsigned long elapsed_ms(void)
+static unsigned long clog_port_ms(void)
 {
     struct timeval now;
     long sec, usec;
@@ -98,60 +73,39 @@ static unsigned long elapsed_ms(void)
         (unsigned long)sec * 1000 + (unsigned long)usec / 1000;
 }
 
-void clog_shutdown(void)
+static int clog_port_drain(void)
 {
-    if (!clog_cfg.initialized)
-        return;
+    if (fflush(clog_state.fp) == 0)
+        return 0;
+    clog_cfg.torn = 1;
+    return -1;
+}
 
-    /* a full disk may show only as stdio's buffer is written */
-    if (fflush(clog_state.fp) != 0) {
-        clog_cfg.lost++;
+static int clog_port_put(const char *line, int len, int how)
+{
+    /* without this, macOS lets nothing more be written after a failure */
+    clearerr(clog_state.fp);
+    if (fwrite(line, 1, (size_t)len, clog_state.fp) != (size_t)len) {
         clog_cfg.torn = 1;
+        return -1;
     }
-    if (clog_cfg.lost)
-        report_lost(elapsed_ms());
+    /* stdio's buffer to the kernel, then the kernel's to disk */
+    if (how == CLOG_PUT_PLAIN)
+        return 0;
+    if (clog_port_drain() != 0)
+        return -1;
+    /* a pipe or a terminal cannot be synced: that loses nothing */
+    if (how == CLOG_PUT_DISK && clog_state.fp != stderr &&
+        fsync(fileno(clog_state.fp)) != 0 &&
+        errno != EINVAL && errno != ENOTSUP)
+        return -1;
+    return 0;
+}
+
+static void clog_port_close(void)
+{
     /* nothing to return an error with: say it where it can still be seen */
     if (clog_state.fp != stderr &&
         (fclose(clog_state.fp) != 0 || clog_cfg.lost))
         fputs("clog: the end of the log may be missing\n", stderr);
-    clog_cfg.initialized = 0;
-}
-
-void clog_write(ClogLevel level, const char *fmt, ...)
-{
-    static char buf[CLOG_BUF_SIZE];
-    unsigned long ms;
-    int msg_len, failed = 0;
-
-    if (CLOG_SKIP(level))
-        return;
-
-    clog_in_write = 1;
-
-    ms = elapsed_ms();
-    CLOG_FORMAT_LINE(buf, CLOG_BUF_SIZE, ms, level, fmt, msg_len);
-    /* the sink may have shut the log down */
-    if (!clog_cfg.initialized) {
-        clog_in_write = 0;
-        return;
-    }
-
-    if (clog_cfg.lost)
-        report_lost(ms);
-    if (fprintf(clog_state.fp, "%s\n", buf) < 0)
-        failed = clog_cfg.torn = 1;
-
-    /* stdio's buffer to the kernel, then the kernel's to disk */
-    if (CLOG_WANTS_FLUSH(level)) {
-        if (fflush(clog_state.fp) != 0)
-            failed = clog_cfg.torn = 1;
-        /* a pipe or a terminal cannot be synced: that loses nothing */
-        if (clog_state.fp != stderr && fsync(fileno(clog_state.fp)) != 0 &&
-            errno != EINVAL && errno != ENOTSUP)
-            failed = 1;
-    }
-
-    if (failed)
-        clog_cfg.lost++;
-    clog_in_write = 0;
 }

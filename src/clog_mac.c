@@ -2,6 +2,9 @@
 /* Retro68 newlib needs C99 visibility for vsnprintf */
 #define _ISOC99_SOURCE
 
+#define CLOG_BUF_SIZE 384               /* prefix and about 350 of message */
+#define CLOG_EOL "\r"                   /* the Mac line ending */
+
 #include "clog_common.h"
 
 #include <string.h>
@@ -9,11 +12,7 @@
 #include <Files.h>
 #include <Timer.h>
 
-#define CLOG_BUF_SIZE 384               /* prefix and about 350 of message */
-static char buf[CLOG_BUF_SIZE];
-
 static struct {
-    char              app_name[32];
     unsigned long     start_ticks;
     short             ref_num;
     short             vref;             /* the log's volume */
@@ -54,7 +53,7 @@ static OSErr open_log(ConstStr255Param pname)
 }
 
 /* Appending: go to the end of the file and write the run mark */
-static OSErr mark_run(void)
+static OSErr mark_run(const char *app_name)
 {
     char mark[64];
     char last = '\r';
@@ -73,30 +72,13 @@ static OSErr mark_run(void)
     }
     if (err != noErr)
         return err;
-    count = (long)snprintf(mark, sizeof(mark), CLOG_RUN_MARK "\r",
-                           last == '\r' ? "" : "\r", clog_state.app_name);
+    count = (long)snprintf(mark, sizeof(mark), CLOG_RUN_MARK,
+                           last == '\r' ? "" : "\r", app_name);
     /* a locked file opens, read-only: this is where that shows */
     return FSWrite(clog_state.ref_num, &count, mark);
 }
 
-/* Not in buf: a sink that shuts the log down is still reading it */
-static void report_lost(unsigned long ms)
-{
-    char line[64];
-    long len, count;
-
-    count = len = (long)snprintf(line, sizeof(line), "%s" CLOG_LOST_LINE "\r",
-                         clog_cfg.torn ? "\r" : "", ms, clog_cfg.lost);
-    if (SetFPos(clog_state.ref_num, fsFromLEOF, 0) != noErr)
-        return;                         /* the mark could be anywhere */
-    if (FSWrite(clog_state.ref_num, &count, line) == noErr && count == len) {
-        clog_cfg.lost = clog_cfg.torn = 0;
-    } else if (count > 0) {
-        clog_cfg.torn = 1;
-    }
-}
-
-int clog_init(const char *app_name, ClogLevel level)
+static int clog_port_open(const char *app_name)
 {
     const char *fname;
     char default_name[32];              /* HFS names have 31 characters */
@@ -104,21 +86,10 @@ int clog_init(const char *app_name, ClogLevel level)
     OSErr err;
     size_t len;
 
-    if (clog_cfg.initialized)
-        clog_shutdown();
-
-    if (app_name == NULL)
-        return -1;
-
-    strncpy(clog_state.app_name, app_name, 31);
-    clog_state.app_name[31] = '\0';
-    clog_cfg.min_level = level;
-
     /* not the application's own name */
     fname = clog_cfg.custom_file;
     if (fname == NULL) {
-        snprintf(default_name, sizeof(default_name), "%.27s Log",
-                 clog_state.app_name);
+        snprintf(default_name, sizeof(default_name), "%.27s Log", app_name);
         fname = default_name;
     }
 
@@ -135,85 +106,61 @@ int clog_init(const char *app_name, ClogLevel level)
     /* The volume is for FlushVol.  Then append, or empty the file. */
     err = GetVRefNum(clog_state.ref_num, &clog_state.vref);
     if (err == noErr)
-        err = clog_cfg.append ? mark_run() : SetEOF(clog_state.ref_num, 0);
+        err = clog_cfg.append ? mark_run(app_name)
+                              : SetEOF(clog_state.ref_num, 0);
     if (err != noErr) {
         FSClose(clog_state.ref_num);
         return -1;
     }
 
-    clog_cfg.lost = clog_cfg.torn = 0;
     clog_state.start_ticks = TickCount();
-    clog_cfg.initialized = 1;
     return 0;
 }
 
-void clog_shutdown(void)
+static unsigned long clog_port_ms(void)
 {
-    unsigned long ticks;
+    unsigned long ticks = TickCount() - clog_state.start_ticks;
 
-    if (!clog_cfg.initialized)
-        return;
-
-    if (clog_cfg.lost) {
-        ticks = TickCount() - clog_state.start_ticks;
-        report_lost(TICKS_MS(ticks));
-    }
-    FSClose(clog_state.ref_num);
-    FlushVol(NULL, clog_state.vref);
-    clog_cfg.initialized = 0;
+    return TICKS_MS(ticks);
 }
 
-void clog_write(ClogLevel level, const char *fmt, ...)
+static int clog_port_put(const char *line, int len, int how)
 {
-    unsigned long ticks, ms;
-    int msg_len, failed = 0;
-    long count;
-
-    if (CLOG_SKIP(level))
-        return;
-
-    clog_in_write = 1;
-
-    ticks = TickCount() - clog_state.start_ticks;
-    ms = TICKS_MS(ticks);
-
-    if (clog_cfg.lost)
-        report_lost(ms);
-
-    CLOG_FORMAT_LINE(buf, CLOG_BUF_SIZE, ms, level, fmt, msg_len);
-    /* the sink may have shut the log down */
-    if (!clog_cfg.initialized) {
-        clog_in_write = 0;
-        return;
-    }
-
-    buf[msg_len++] = '\r';             /* the Mac line ending */
+    ParamBlockRec pb;
+    long count = len;
+    int failed = 0;
 
     /* Seek to EOF before each write: on PPC, MacTCP async I/O can move the
-     * file mark, and data is then silently lost. */
-    count = (long)msg_len;
-    if (SetFPos(clog_state.ref_num, fsFromLEOF, 0) != noErr) {
-        failed = 1;                     /* not where the mark was left */
-    } else if (FSWrite(clog_state.ref_num, &count, buf) != noErr ||
-               count != msg_len) {
-        failed = 1;
+     * file mark, and data is then silently lost.  A failed seek: no write. */
+    if (SetFPos(clog_state.ref_num, fsFromLEOF, 0) != noErr)
+        return -1;
+    if (FSWrite(clog_state.ref_num, &count, line) != noErr || count != len) {
+        failed = -1;
         if (count > 0)
             clog_cfg.torn = 1;
     }
 
     /* The file's buffer, then the catalogue: until both, no byte is sure to
      * be on disk (Inside Macintosh IV) */
-    if (CLOG_WANTS_FLUSH(level)) {
-        ParamBlockRec pb;
+    if (how == CLOG_PUT_DISK) {
         pb.ioParam.ioRefNum = clog_state.ref_num;
         if (PBFlushFileSync(&pb) != noErr)
-            failed = 1;
+            failed = -1;
         if (FlushVol(NULL, clog_state.vref) != noErr)
-            failed = 1;
+            failed = -1;
     }
+    return failed;
+}
 
-    if (failed)
-        clog_cfg.lost++;
+/* FSWrite has all the bytes: clog holds none back */
+static int clog_port_drain(void)
+{
+    return 0;
+}
 
-    clog_in_write = 0;
+/* A failure here has nowhere to be told: a Mac shows nothing */
+static void clog_port_close(void)
+{
+    FSClose(clog_state.ref_num);
+    FlushVol(NULL, clog_state.vref);
 }
