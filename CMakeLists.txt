@@ -53,13 +53,23 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
     add_test(NAME test_clog COMMAND test_clog)
 
     # CLOG_STRIP and every CLOG_MIN_LEVEL: what the macros keep
-    foreach(def CLOG_STRIP CLOG_MIN_LEVEL=0 CLOG_MIN_LEVEL=1
-                CLOG_MIN_LEVEL=2 CLOG_MIN_LEVEL=3)
+    foreach(def CLOG_STRIP CLOG_MIN_LEVEL=1 CLOG_MIN_LEVEL=2
+                CLOG_MIN_LEVEL=3 CLOG_MIN_LEVEL=4)
         string(REPLACE "=" "_" name "test_${def}")
         add_executable(${name} tests/test_strip.c)
         target_compile_definitions(${name} PRIVATE ${def})
         target_link_libraries(${name} clog)
         add_test(NAME ${name} COMMAND ${name})
+    endforeach()
+
+    # Anything but 1 to 4 must not compile: an enum name reads as 0
+    foreach(bad CLOG_LVL_WARN 0 5)
+        add_test(NAME test_bad_min_level_${bad}
+                 COMMAND ${CMAKE_C_COMPILER} -fsyntax-only -DCLOG_MIN_LEVEL=${bad}
+                         -I ${CMAKE_CURRENT_SOURCE_DIR}/include
+                         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_strip.c)
+        set_tests_properties(test_bad_min_level_${bad} PROPERTIES
+                             PASS_REGULAR_EXPRESSION "must be a number")
     endforeach()
 
     # The Mac backend against a fake File Manager.  -Wno-multichar: Mac file

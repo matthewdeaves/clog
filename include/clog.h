@@ -14,7 +14,7 @@
  *
  * Compile-time control:
  *   -DCLOG_STRIP          Remove all logging (zero overhead)
- *   -DCLOG_MIN_LEVEL=N    Keep only levels <= N
+ *   -DCLOG_MIN_LEVEL=N    Keep only levels <= N: a number from 1 to 4
  */
 
 #ifndef CLOG_H
@@ -110,11 +110,12 @@ const char *clog_level_name(ClogLevel level);
 
 #elif defined(CLOG_MIN_LEVEL)
 
-#if CLOG_MIN_LEVEL >= 1
-#define CLOG_ERR(fmt, ...)   clog_write(CLOG_LVL_ERR, fmt, ##__VA_ARGS__)
-#else
-#define CLOG_ERR(fmt, ...)   ((void)0)
+/* The preprocessor reads an enum name as 0, which would remove every call */
+#if CLOG_MIN_LEVEL < 1 || CLOG_MIN_LEVEL > 4
+#error "CLOG_MIN_LEVEL must be a number from 1 to 4 (CLOG_STRIP removes all)"
 #endif
+
+#define CLOG_ERR(fmt, ...)   clog_write(CLOG_LVL_ERR, fmt, ##__VA_ARGS__)
 
 #if CLOG_MIN_LEVEL >= 2
 #define CLOG_WARN(fmt, ...)  clog_write(CLOG_LVL_WARN, fmt, ##__VA_ARGS__)
