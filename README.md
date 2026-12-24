@@ -63,14 +63,16 @@ target_link_libraries(myapp PRIVATE clog)
 
 `FetchContent_MakeAvailable` needs CMake 3.14 or later.
 
-Newer than 1.5.1, the version pinned above, are `CLOG_LVL_DEBUG`, the lost-line
-report, the marks between appended runs, padded timestamps and the value
-`clog_set_level` returns.
-On a Classic Mac, 1.5.1 also names the default log after the app alone, and
-returns 0 for a locked file and then logs nothing.
+1.5.1, the version pinned above, has no `CLOG_LVL_DEBUG`, lost-line report, run
+marks or padded timestamps, and its `clog_set_level` returns nothing. A level
+name in `CLOG_MIN_LEVEL` compiles there and silently removes every call. On a
+Classic Mac it flushes the default volume only, names the default log after
+`app_name` alone (so `clog_init` returns -1 if your application file has that
+name), and returns 0 for a locked file, then logs nothing.
 
 Have a local copy? Use `add_subdirectory(path/to/clog)` in place of the
-`FetchContent` lines.
+`FetchContent` lines. Without CMake, compile `src/clog_posix.c` (on a Classic Mac
+or Carbon, `src/clog_mac.c`) with your program and add `-Iinclude`.
 
 ## Build it yourself
 

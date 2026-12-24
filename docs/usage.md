@@ -66,6 +66,13 @@ application owns that creator, so double-clicking may not open it: drag it onto
 SimpleText, or use Open in any editor. SimpleText stops at 32 KB, so use
 another editor for a long log.
 
+Lines end with a Mac's carriage return. To read a copied log on Linux or macOS,
+change them to newlines:
+
+```bash
+tr '\r' '\n' < "MyApp Log"
+```
+
 ## Flushing
 
 Without flushing, the last lines can be lost in a crash, so while you are hunting
