@@ -26,14 +26,15 @@ application or library names in the sources.
 - Unreleased (since v1.5.1): default Mac log name `<app_name> Log`;
   `CLOG_LVL_DEBUG`; `clog_set_level` returns int; lost lines are reported;
   `CLOG_MIN_LEVEL` outside 1-4 is a compile error; `clog_level_name` removed;
-  failed flushes count as lost lines; `setup.sh` removed.
+  failed flushes count as lost lines; `clog_shutdown` reports lines lost at the
+  end of a run; `setup.sh` removed.
 - v1.5.0: `CLOG_MIN_LEVEL` CMake option for release builds; `clog_mac.c` calls
   `va_end`; host test of the Mac backend (`tests/test_clog_mac.c`).
 
 ## Code Constraints
 
 - **C89/C90 strict** — no `//` comments, no mixed declarations, no VLAs
-- **`-pedantic` clean for callers** (`tests/header.sh`): the variadic macros are C99, and clog.h silences the warning for their definitions; `-pedantic-errors` in C89 still fails. Keep them `CLOG_X(...)`: a named first parameter brings a warning at every call without arguments
+- **`-pedantic` clean for callers** (`tests/header.sh`): the variadic macros are C99, and clog.h silences the warning for their definitions, under `-pedantic-errors` too. Keep them `CLOG_X(...)`: a named first parameter brings a warning at every call without arguments
 - **No dynamic allocation** — static buffers only (256B POSIX, 384B Mac)
 - **POSIX impl** needs `_XOPEN_SOURCE 600` before includes (old C libraries); Darwin must not have it
 - **Under 600 lines total** across clog.h + clog_common.h + clog_posix.c + clog_mac.c
