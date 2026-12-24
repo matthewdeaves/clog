@@ -17,9 +17,7 @@
 #include <Files.h>
 #include <Timer.h>
 
-/* Buffer for formatted log output.  384 bytes provides ~350 chars of
- * message body after the prefix — sufficient for any realistic log
- * message.  Retro68's newlib provides vsnprintf for bounded writes. */
+/* One line: the prefix and about 350 characters of message */
 #define CLOG_BUF_SIZE 384
 
 static char buf[CLOG_BUF_SIZE];
@@ -33,9 +31,8 @@ static struct {
 
 /* Create the file, or check that an existing one is a text log: truncating an
    application would destroy its data fork (the code, on PowerPC).  Then open
-   it.  Carbon dropped the
-   classic open-by-name calls; the HFS variants take vRefNum + dirID (0/0 =
-   default directory). */
+   it.  Carbon dropped the classic open-by-name calls; the HFS ones take
+   vRefNum + dirID (0/0 = default directory). */
 static OSErr open_log(ConstStr255Param pname)
 {
     OSErr err;

@@ -13,8 +13,9 @@ clog_set_flush(CLOG_FLUSH_ERRORS);
 clog_init("MyApp", CLOG_LVL_WARN);
 ```
 
-To leave the other calls out of the program altogether, set a level when you
-configure CMake. It applies to everything that links the `clog` target:
+To leave the other calls out of the program altogether, set a level, a number
+from 1 (errors only) to 4, when you configure CMake. A level name such as
+`CLOG_LVL_WARN` does not compile. It applies to everything that links the `clog` target:
 
 ```bash
 cmake -S . -B build -DCLOG_MIN_LEVEL=2   # keep CLOG_ERR and CLOG_WARN
@@ -30,17 +31,39 @@ target_compile_definitions(clog PUBLIC CLOG_STRIP)
 Without CMake, pass `-DCLOG_MIN_LEVEL=2` or `-DCLOG_STRIP` to the compiler. A
 removed call does not evaluate its arguments.
 
+`CLOG_STRIP` removes only the `CLOG_` macros' calls. `clog_init` and
+`clog_shutdown` are ordinary functions, so guard them, or the program still
+creates an empty log:
+
+```c
+#ifndef CLOG_STRIP
+    clog_init("MyApp", CLOG_LVL_INFO);
+#endif
+    CLOG_INFO("started");     /* gone when stripped */
+#ifndef CLOG_STRIP
+    clog_shutdown();
+#endif
+```
+
+## Calls and levels
+
+The `CLOG_` macros need C99 or GNU variadic macros; the rest of clog is C89.
+`CLOG_DEBUG` logs at `CLOG_LVL_DEBUG` (`CLOG_LVL_DBG` is the same level).
+Anything logged before `clog_init` is dropped. The line ending is added for you,
+so leave `\n` off your messages. `clog_set_level` changes the level while the log
+is open; before `clog_init` it returns -1 and does nothing.
+
 ## The log file
 
 ```c
 clog_set_file("debug.log");   /* before clog_init */
 ```
 
-Without this, POSIX systems write to stderr, and a Classic Mac writes to a file
-named after the `app_name` you gave `clog_init`, in the default folder (normally
-the folder the application is in). If the application itself has that name,
-`clog_init` returns -1, because clog will not open an existing file whose type
-is not `TEXT`: choose another name.
+Without this, POSIX systems write to stderr, and a Classic Mac writes to
+`<app_name> Log` in the default folder (normally the folder the application is
+in). The `app_name` you gave `clog_init` is cut to 27 characters there, so that
+the name fits the 31 a Mac allows. `clog_init` returns -1 for a locked file, and
+for an existing file whose type is not `TEXT`.
 
 Each run replaces the file. To keep earlier runs, call `clog_set_append(1)`
 before `clog_init`; each run then starts with a line like
@@ -67,6 +90,13 @@ clog_set_flush(CLOG_FLUSH_ERRORS);  /* before clog_init */
 | `CLOG_FLUSH_ALL` | also `PBFlushFileSync` and `FlushVol` for every line | also `fflush` and `fsync` for every line |
 | `CLOG_FLUSH_ERRORS` | the same, for ERR and WARN | the same, for ERR and WARN |
 
+## Lost lines
+
+A line that cannot be written (a full disk, say) is lost. clog counts these and,
+before the next line it can write, adds `[...][WRN] clog: lines lost: 2`. On
+POSIX without flushing, stdio buffers lines, so the count can be low. The network
+function still gets every line that passes the level.
+
 ## Reading a log over the network
 
 clog does no networking. It can hand each line to a function of yours, which
@@ -75,7 +105,11 @@ sends it however your program already talks:
 ```c
 static void my_sink(const char *msg, int len, void *user_data)
 {
-    send_udp(user_data, msg, len);   /* your own send function */
+    static char out[385];            /* the longest line, and the newline */
+
+    memcpy(out, msg, (size_t)len);   /* from <string.h> */
+    out[len] = '\n';
+    send_udp(user_data, out, len + 1);   /* your own send function */
 }
 
 clog_set_network_sink(my_sink, my_socket);
@@ -88,8 +122,8 @@ On the other computer, run anything that prints what arrives. For UDP on port
 socat -u UDP-RECV:7356,reuseaddr -
 ```
 
-The rules for the function are in `clog.h`. A line has no ending of its own, so
-add a newline if your receiver needs one.
+The rules for the function are in `clog.h`. A line has no ending of its own, and
+`socat` needs the newline added above.
 
 ## Memory
 
@@ -102,7 +136,7 @@ You need [Retro68](https://github.com/autc04/Retro68). Run these from the clog
 folder; each leaves a `libclog.a` in its build folder.
 
 ```bash
-TC=~/Retro68-build/toolchain
+TC=${RETRO68_TOOLCHAIN:-$HOME/Retro68-build/toolchain}
 
 # 68k
 cmake -S . -B build-68k -DCMAKE_TOOLCHAIN_FILE=$TC/m68k-apple-macos/cmake/retro68.toolchain.cmake

@@ -13,15 +13,10 @@ Run `./setup.sh` to configure everything (sets `$CLOG_DIR` to the project root).
 ```bash
 # POSIX build + test
 mkdir -p build && cd build && cmake .. && make && ctest --output-on-failure
-
-# 68k cross-compile (produces libclog.a only, no tests)
-mkdir -p build-68k && cd build-68k
-cmake .. -DCMAKE_TOOLCHAIN_FILE=$RETRO68_TOOLCHAIN/m68k-apple-macos/cmake/retro68.toolchain.cmake && make
-
-# PPC cross-compile (produces libclog.a only, no tests)
-mkdir -p build-ppc && cd build-ppc
-cmake .. -DCMAKE_TOOLCHAIN_FILE=$RETRO68_TOOLCHAIN/powerpc-apple-macos/cmake/retroppc.toolchain.cmake && make
 ```
+
+Cross-compiling for 68k, PPC and Carbon: the commands are in
+[docs/usage.md](docs/usage.md#building-for-classic-mac), and only there.
 
 ## Separation
 
@@ -30,6 +25,9 @@ application or library names in the sources.
 
 ## Recent Changes
 
+- Unreleased (since v1.5.1): default Mac log name `<app_name> Log`;
+  `CLOG_LVL_DEBUG`; `clog_set_level` returns int; lost lines are reported;
+  `CLOG_MIN_LEVEL` outside 1-4 is a compile error.
 - v1.5.0: `CLOG_MIN_LEVEL` CMake option for release builds; `clog_mac.c` calls
   `va_end`; host test of the Mac backend (`tests/test_clog_mac.c`).
 

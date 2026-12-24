@@ -1,19 +1,14 @@
 /*
- * clog.h — Minimal C89 logging library
+ * clog.h — Minimal C89 logging library.  One header, two implementations:
+ * clog_posix.c (stdio) and clog_mac.c (Classic Mac File Manager).
  *
- * One header, two implementations:
- *   clog_posix.c  — stderr/file output via stdio
- *   clog_mac.c    — Classic Mac File Manager output
- *
- * Usage:
  *   clog_init("MyApp", CLOG_LVL_INFO);
  *   CLOG_INFO("Connected to %s", peer_name);
  *   clog_shutdown();
  *
- * Call from one thread, and never from interrupt code (see clog_write).
- *
  * Compile-time control:
- *   -DCLOG_STRIP          Remove all logging (zero overhead)
+ *   -DCLOG_STRIP          Remove the CLOG_ macros' calls, not clog_init:
+ *                         guard it with #ifndef CLOG_STRIP to make no file
  *   -DCLOG_MIN_LEVEL=N    Keep only levels <= N: a number from 1 to 4
  */
 
@@ -40,11 +35,10 @@ typedef enum {
 
 /* Lifecycle.
  * clog_init returns 0, or -1 if the file cannot be opened: check it, because
- * after -1 every log call does nothing.  Any log already open is shut down
- * first, even when app_name is NULL (which returns -1).  It replaces the last run's file
- * unless clog_set_append(1) was called.  On a Classic Mac the default file is
- * "<app_name> Log" (app_name cut to 27 characters), and init refuses to open
- * an existing file that is not type TEXT. */
+ * after -1 every log call does nothing.  An open log is shut down first, even
+ * when app_name is NULL (-1).  The last run's file is replaced unless
+ * clog_set_append(1).  The default Classic Mac file is "<app_name> Log" (name
+ * cut to 27); an existing file not of type TEXT is refused. */
 int         clog_init(const char *app_name, ClogLevel level);
 void        clog_shutdown(void);
 
@@ -70,7 +64,8 @@ void        clog_set_network_sink(ClogNetworkSink fn, void *user_data);
  * NOT interrupt-safe: never call this, or a CLOG_ macro, from a MacTCP ASR
  * or an Open Transport notifier (the functions the network code calls back at
  * interrupt time).  Set a flag there and log from the main loop.
- * Single thread only.
+ * Single thread only.  A call before clog_init is dropped.  The line ending
+ * is added for you.
  * A line, prefix included, is cut without any mark at 255 characters (POSIX)
  * or 383 (Classic Mac); the prefix is usually 16 of them.
  * A line the file does not take (full disk) is counted, and a later
@@ -86,63 +81,45 @@ void        clog_write(ClogLevel level, const char *fmt, ...);
 /* The three-letter tag used in a line: "ERR", "WRN", "INF" or "DBG" */
 const char *clog_level_name(ClogLevel level);
 
-/*
- * Convenience macros
- *
- * CLOG_STRIP        — all macros expand to ((void)0)
- * CLOG_MIN_LEVEL=N  — macros for levels > N expand to ((void)0)
- * CLOG_STRIP takes precedence over CLOG_MIN_LEVEL.
- * CLOG_DEBUG logs at level CLOG_LVL_DEBUG.
- */
+/* Convenience macros.  CLOG_STRIP (which wins) makes all four ((void)0);
+ * CLOG_MIN_LEVEL=N does so for the levels above N. */
 
-/* The macros are variadic, which C89 lacks: quiet the -pedantic warning */
+/* They need C99 or GNU variadic macros: quiet the -pedantic warning */
 #if defined(__GNUC__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wvariadic-macros"
 #endif
 
-#ifdef CLOG_STRIP
-
-#define CLOG_ERR(fmt, ...)   ((void)0)
-#define CLOG_WARN(fmt, ...)  ((void)0)
-#define CLOG_INFO(fmt, ...)  ((void)0)
-#define CLOG_DEBUG(fmt, ...) ((void)0)
-
-#elif defined(CLOG_MIN_LEVEL)
-
 /* The preprocessor reads an enum name as 0, which would remove every call */
+#if !defined(CLOG_STRIP) && defined(CLOG_MIN_LEVEL)
 #if CLOG_MIN_LEVEL < 1 || CLOG_MIN_LEVEL > 4
 #error "CLOG_MIN_LEVEL must be a number from 1 to 4 (CLOG_STRIP removes all)"
 #endif
+#endif
 
+#if !defined(CLOG_STRIP) && (!defined(CLOG_MIN_LEVEL) || CLOG_MIN_LEVEL >= 1)
 #define CLOG_ERR(fmt, ...)   clog_write(CLOG_LVL_ERR, fmt, ##__VA_ARGS__)
+#else
+#define CLOG_ERR(fmt, ...)   ((void)0)
+#endif
 
-#if CLOG_MIN_LEVEL >= 2
+#if !defined(CLOG_STRIP) && (!defined(CLOG_MIN_LEVEL) || CLOG_MIN_LEVEL >= 2)
 #define CLOG_WARN(fmt, ...)  clog_write(CLOG_LVL_WARN, fmt, ##__VA_ARGS__)
 #else
 #define CLOG_WARN(fmt, ...)  ((void)0)
 #endif
 
-#if CLOG_MIN_LEVEL >= 3
+#if !defined(CLOG_STRIP) && (!defined(CLOG_MIN_LEVEL) || CLOG_MIN_LEVEL >= 3)
 #define CLOG_INFO(fmt, ...)  clog_write(CLOG_LVL_INFO, fmt, ##__VA_ARGS__)
 #else
 #define CLOG_INFO(fmt, ...)  ((void)0)
 #endif
 
-#if CLOG_MIN_LEVEL >= 4
+#if !defined(CLOG_STRIP) && (!defined(CLOG_MIN_LEVEL) || CLOG_MIN_LEVEL >= 4)
 #define CLOG_DEBUG(fmt, ...) clog_write(CLOG_LVL_DEBUG, fmt, ##__VA_ARGS__)
 #else
 #define CLOG_DEBUG(fmt, ...) ((void)0)
 #endif
-
-#else /* No stripping — all macros active */
-
-#define CLOG_ERR(fmt, ...)   clog_write(CLOG_LVL_ERR, fmt, ##__VA_ARGS__)
-#define CLOG_WARN(fmt, ...)  clog_write(CLOG_LVL_WARN, fmt, ##__VA_ARGS__)
-#define CLOG_INFO(fmt, ...)  clog_write(CLOG_LVL_INFO, fmt, ##__VA_ARGS__)
-#define CLOG_DEBUG(fmt, ...) clog_write(CLOG_LVL_DEBUG, fmt, ##__VA_ARGS__)
-
-#endif /* CLOG_STRIP / CLOG_MIN_LEVEL */
 
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop
