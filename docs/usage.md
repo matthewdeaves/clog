@@ -71,7 +71,8 @@ Launching your program again replaces the last log. To keep earlier runs, call
 `clog_set_append(1)` before `clog_init`; each run then starts with a line like
 `--- new run: MyApp ---`, the run mark. If a file on POSIX (Linux, macOS)
 may be written but not read, an empty line may come before it. With no file set, a Classic Mac names the
-log `<app_name> Log`, the name cut to 27 characters.
+log `<app_name> Log`, the name cut to 27 characters (a colon in it would name a
+folder).
 
 A Classic Mac build writes a file of type `TEXT`, creator `CLog`, whose
 lines end with a carriage return; on Linux and macOS they end with a newline. No
@@ -96,8 +97,9 @@ there were three; on Linux and macOS without flushing there can be hundreds more
 they are written many at a time and lost together. There a program may also end with
 `clog: the end of the log may be missing` on stderr: the last lines may not be in the
 file. A Classic Mac whose disk stays full ends its log without a sign. The report
-itself is not flushed to disk on its own, only with a later flushed line or when the
-log is closed, so a crash soon after it can take it.
+is a warning, and under either flush mode goes to disk as it is written. Without
+one, a Classic Mac flushes it when the log is closed; Linux and macOS leave that to
+the system.
 
 clog ends each line itself and writes your text as it is, so leave `\n` out of the
 message: at its end it gives a blank line, or a stray character in a Classic Mac log.

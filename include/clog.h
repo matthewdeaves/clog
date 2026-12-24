@@ -42,9 +42,9 @@ int         clog_set_level(ClogLevel level);
 
 /* Network sink: fn gets each logged line, without its ending, before the file
  * does (run mark and lost-line reports are not sent).  msg, len long and NUL
- * terminated, is valid during the call.  Log calls inside fn are dropped; it
- * may call clog_shutdown (no write then) or clog_init.  NULL removes it, which
- * clog_shutdown does not: do so before its socket or data goes away. */
+ * terminated, is valid during the call.  Log calls inside fn are dropped; after
+ * clog_shutdown or clog_init inside it, the line is not written.  NULL removes
+ * fn, which clog_shutdown does not: do so before its socket or data goes away. */
 typedef void (*ClogNetworkSink)(const char *msg, int len, void *user_data);
 void        clog_set_network_sink(ClogNetworkSink fn, void *user_data);
 

@@ -392,7 +392,7 @@ static void acting_sink(const char *msg, int len, void *user_data)
         CLOG_ERR("from the sink");
     else if (sink_action == SINK_SHUTDOWN)
         clog_shutdown();
-    else
+    else if (sink_calls == 1)
         clog_init("TestApp", CLOG_LVL_INFO);
 }
 
@@ -427,10 +427,9 @@ static void test_sink_reentry(void)
     sink_case(SINK_SHUTDOWN, buf, (int)sizeof(buf));
     check(buf[0] == '\0', "shutdown inside the sink drops the line safely");
 
-    /* sink_case's second line re-inits once more, so only it is left */
     sink_case(SINK_REINIT, buf, (int)sizeof(buf));
-    check(strstr(buf, "][ERR] next\n") != NULL,
-          "init inside the sink leaves a working log");
+    check(strstr(buf, "outer") == NULL && strstr(buf, "][ERR] next\n") != NULL,
+          "a log the sink opens gets no line of the run before it, and works");
 }
 
 /* The timestamp of a line logged at now_s:now_us, the log begun at 100 s */
@@ -689,6 +688,26 @@ static const char *unstamped(const char *path)
 }
 
 #define LOST1 "[][WRN] clog: lines lost: 1\n"
+
+/* A lost line's report goes to disk as a warning does */
+static void test_report_flushed(void)
+{
+    int mode;
+
+    for (mode = CLOG_FLUSH_NONE; mode <= CLOG_FLUSH_ERRORS; mode++) {
+        clog_set_flush(mode);
+        clog_set_file("test_flushed.log");
+        clog_init("TestApp", CLOG_LVL_INFO);
+        fwrite_fails = 1;
+        CLOG_INFO("lost");
+        fsyncs = 0;
+        clog_shutdown();
+        check(fsyncs == (mode != CLOG_FLUSH_NONE),
+              "the report is flushed under a flush mode only");
+    }
+    clog_set_flush(CLOG_FLUSH_NONE);
+    remove("test_flushed.log");
+}
 
 /* Lines and reports of lost ones, with chosen flushes failing */
 static void test_lost_report(void)
@@ -1115,6 +1134,7 @@ int main(void)
     test_unwritable();
     test_torn_line();
     test_lost_unflushed();
+    test_report_flushed();
     test_lost_report();
     test_lost_at_end();
     test_append_line_ends();

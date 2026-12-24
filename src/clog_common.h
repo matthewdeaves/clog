@@ -11,7 +11,7 @@
 
 static struct {
     ClogLevel         min_level;
-    int               initialized;
+    int               initialized;      /* 2: a sink has had a line */
     const char       *custom_file;
     int               append;
     int               flush_mode;
@@ -120,7 +120,8 @@ static void clog_report_lost(unsigned long ms)
     len += clog_prefix(line + len, ms, "][WRN] ");
     len += snprintf(line + len, sizeof(line) - (size_t)len,  /* mull-ignore: cxx_sub_to_add, fits */
                     "clog: lines lost: %d" CLOG_EOL, clog_cfg.lost);
-    if (clog_port_put(line, len, CLOG_PUT_CHECK) == 0)
+    if (clog_port_put(line, len, clog_cfg.flush_mode ? CLOG_PUT_DISK
+                      : CLOG_PUT_CHECK) == 0)   /* on disk, as a warning is */
         clog_cfg.lost = clog_cfg.torn = 0;
 }
 
@@ -131,7 +132,6 @@ int clog_init(const char *app_name, ClogLevel level)
 
     if (app_name == NULL)
         return -1;
-
     clog_cfg.min_level = level;
     if (clog_port_open(app_name) != 0)
         return -1;
@@ -179,13 +179,12 @@ void clog_write(ClogLevel level, const char *fmt, ...)
     static char buf[CLOG_BUF_SIZE];
     unsigned long ms;
     va_list ap;
-    int len;
+    int len, how;
 
     if (level > clog_cfg.min_level || !clog_cfg.initialized || in_write)
         return;
     in_write = 1;
     ms = clog_port_ms();
-
     /* the prefix is at most PREFIX_MAX, so it always fits */
     len = clog_prefix(buf, ms,
                       tags[(unsigned)level <= CLOG_LVL_DEBUG ? level : 0]);
@@ -195,21 +194,22 @@ void clog_write(ClogLevel level, const char *fmt, ...)
     buf[len] = '\0';
 
     /* the sink comes before the file write, to survive a crash */
-    if (clog_cfg.net_sink)
+    if (clog_cfg.net_sink) {
+        clog_cfg.initialized = 2;       /* a shutdown or an init changes it */
         clog_cfg.net_sink(buf, len, clog_cfg.net_sink_data);
-
-    /* and it may have shut the log down */
-    if (clog_cfg.initialized) {
-        int how = clog_cfg.flush_mode == CLOG_FLUSH_ALL ||
-                  (clog_cfg.flush_mode == CLOG_FLUSH_ERRORS &&
-                   level <= CLOG_LVL_WARN) ? CLOG_PUT_DISK : CLOG_PUT_PLAIN;
-
-        if (clog_cfg.lost)
-            clog_report_lost(ms);
-        buf[len++] = CLOG_EOL[0];       /* where the NUL was */
-        if (clog_port_put(buf, len, how) != 0)
-            clog_cfg.lost++;
+        if (clog_cfg.initialized != 2) {    /* the line's run is over */
+            in_write = 0;
+            return;
+        }
     }
+    how = clog_cfg.flush_mode == CLOG_FLUSH_ALL ||
+          (clog_cfg.flush_mode == CLOG_FLUSH_ERRORS &&
+           level <= CLOG_LVL_WARN) ? CLOG_PUT_DISK : CLOG_PUT_PLAIN;
+    if (clog_cfg.lost)
+        clog_report_lost(ms);
+    buf[len++] = CLOG_EOL[0];           /* where the NUL was */
+    if (clog_port_put(buf, len, how) != 0)
+        clog_cfg.lost++;
     in_write = 0;
 }
 

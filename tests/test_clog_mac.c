@@ -424,7 +424,10 @@ static void test_errors(void)
     clog_set_append(0);
     g_locked = 0;
     check(file_is("old log\r"), "locked file left intact");
+}
 
+static void test_write_errors(void)
+{
     /* A full disk loses the line, but not the log */
     check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init for write errors");
     g_write_err = ioErr;
@@ -498,6 +501,28 @@ static void test_flush_modes(void)
     g_write_err = noErr;
     check(g_pending == ON_DISK, "a lost line still takes those before it to disk");
     clog_shutdown();
+    clog_set_flush(CLOG_FLUSH_NONE);
+}
+
+/* A lost line's report goes to disk as a warning does */
+static void test_report_flushed(void)
+{
+    int mode;
+
+    for (mode = CLOG_FLUSH_NONE; mode <= CLOG_FLUSH_ERRORS; mode++) {
+        int before;
+
+        clog_set_flush(mode);
+        existing_file('TEXT', "");
+        clog_init("MacTest", CLOG_LVL_INFO);
+        g_write_err = ioErr;
+        CLOG_INFO("lost");
+        g_write_err = noErr;
+        before = g_flushes;
+        clog_shutdown();
+        check(g_flushes - before == (mode != CLOG_FLUSH_NONE),
+              "the report is flushed under a flush mode only");
+    }
     clog_set_flush(CLOG_FLUSH_NONE);
 }
 
@@ -586,12 +611,13 @@ static void test_sink_reentry(void)
         g_sink_calls = 0;
         clog_set_network_sink(logging_sink, NULL);
         CLOG_ERR("first");
-        check(g_sink_calls == 1 && g_open == 1 && file_is(FIRST),
-              g_reinit ? "the line goes to the log the sink opened"
+        check(g_sink_calls == 1 && g_open == 1 &&
+              file_is(g_reinit ? "" : FIRST),
+              g_reinit ? "a new log gets no line of the run before it"
                        : "a log call inside the sink is dropped");
         clog_set_network_sink(NULL, NULL);
         CLOG_ERR("kept");
-        check(file_is(FIRST KEPT), "and later lines are not");
+        check(file_is(g_reinit ? KEPT : FIRST KEPT), "and later lines are not");
         clog_shutdown();
     }
 }
@@ -764,7 +790,9 @@ int main(void)
     test_lost_report();
     test_long_uptime();
     test_errors();
+    test_write_errors();
     test_flush_modes();
+    test_report_flushed();
     test_sink_shutdown();
     test_lost_at_end();
     test_sink_shutdown_after_loss();
