@@ -13,6 +13,16 @@ clog — Minimal C89 logging library for Classic Macintosh and modern systems. O
 mkdir -p build && cd build && cmake .. && make && ctest --output-on-failure
 ```
 
+What a log call costs a 68000, in the `home-server/retro68:1` image, with
+GameKit beside clog or at `-DGAMEKIT_DIR=...` (its `tools/sim68k` counts cycles,
+without the disk). The test fails when a figure or the size changes;
+`build-68k/cycles.txt` is then the new table for `tests/cycles.txt`:
+
+```bash
+cmake -S . -B build-68k -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/m68k-apple-macos/cmake/retro68.toolchain.cmake &&
+cmake --build build-68k && ctest --test-dir build-68k --output-on-failure
+```
+
 `.specify/scripts`, `.specify/templates` and `.claude/commands/speckit.*` are
 a third-party tool kept until the owner decides: not clog's code, leave them.
 
@@ -54,6 +64,8 @@ but a program of the owner's that is not on this machine calls it.
 
 ## Recent Changes
 
+- Unreleased: a line costs a 68000 a quarter to a half (prefix by hand, text
+  before the first `%` not formatted).
 - v1.7.0: `clog_set_stamp`; an appended run on a POSIX log that cannot be read
   starts on a line of its own.
 - v1.6.1: a run appended after a cut line starts on a line of its own; smaller on a Mac;

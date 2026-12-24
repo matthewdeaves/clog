@@ -6,9 +6,6 @@
 #define CLOG_EOL "\r"                   /* the Mac line ending */
 
 #include "clog_common.h"
-
-#include <string.h>
-
 #include <Files.h>
 #include <Timer.h>
 
@@ -18,13 +15,8 @@ static struct {
     short             vref;             /* the log's volume */
 } clog_state;
 
-/* 1/60 s ticks to ms: * 50 / 3, split so that the product cannot overflow.
-   The result wraps after 49.7 days. */
-#define TICKS_MS(t) ((t) / 3UL * 50UL + (t) % 3UL * 50UL / 3UL)
-
-/* Create the file, or check that an existing one is a text log (truncating an
-   application would destroy its code on PowerPC), then open it.  Carbon has
-   only the HFS calls: vRefNum + dirID 0/0 is the default directory. */
+/* Create the file, or check it is text (truncating an application would destroy
+   its PowerPC code), and open it.  Carbon's HFS calls: 0, 0 is this folder. */
 static OSErr open_log(ConstStr255Param pname)
 {
     OSErr err;
@@ -60,8 +52,7 @@ static OSErr mark_run(const char *app_name)
     long count = 1, size;
     OSErr err;
 
-    /* Was the last line cut?  A failed call ends it here: a byte not read
-       leaves the mark before the end, where the run mark would overwrite. */
+    /* Was the last line cut?  On failure stop, or the mark would overwrite */
     err = GetEOF(clog_state.ref_num, &size);
     if (err == noErr && size > 0) {     /* an empty file refuses the seek */
         err = SetFPos(clog_state.ref_num, fsFromLEOF, -1);
@@ -115,11 +106,12 @@ static int clog_port_open(const char *app_name)
     return 0;
 }
 
+/* Ticks * 50 / 3 in one division (slow on a 68000); wraps after 49.7 days */
 static unsigned long clog_port_ms(void)
 {
-    unsigned long ticks = TickCount() - clog_state.start_ticks;
-
-    return TICKS_MS(ticks);
+    static const unsigned char rest_ms[3] = { 0, 16, 33 };
+    unsigned long t = TickCount() - clog_state.start_ticks, q = t / 3UL;
+    return q * 50UL + rest_ms[t - q * 3UL];
 }
 
 static int clog_port_put(const char *line, int len, int how)
@@ -128,8 +120,7 @@ static int clog_port_put(const char *line, int len, int how)
     long count = len;
     int failed = 0;
 
-    /* Seek to EOF before each write: on PPC, MacTCP async I/O can move the
-     * file mark, and data is then silently lost.  A failed seek: no write. */
+    /* Seek first: on PPC, MacTCP async I/O can move the mark, losing data */
     if (SetFPos(clog_state.ref_num, fsFromLEOF, 0) != noErr)
         return -1;
     if (FSWrite(clog_state.ref_num, &count, line) != noErr || count != len) {
@@ -138,8 +129,7 @@ static int clog_port_put(const char *line, int len, int how)
             clog_cfg.torn = 1;
     }
 
-    /* The file's buffer, then the catalogue: until both, no byte is sure to
-     * be on disk (Inside Macintosh IV) */
+    /* file buffer and catalogue: both, to be on disk (Inside Macintosh IV) */
     if (how == CLOG_PUT_DISK) {
         pb.ioParam.ioRefNum = clog_state.ref_num;
         if (PBFlushFileSync(&pb) != noErr)

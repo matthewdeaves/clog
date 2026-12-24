@@ -87,7 +87,8 @@ static void Open(int flush)
 void Sim_Main(int a, int b)
 {
     static const char kName[] = "Matthew";
-    long board = 1234567L;
+    /* cppcheck-suppress unreadVariable ; a level compiled out reads nothing */
+    static const long board = 1234567L;
     unsigned from;
 
     (void)a;

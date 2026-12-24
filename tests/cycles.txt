@@ -1,13 +1,13 @@
 Simulated 68000 (8 MHz), without the disk or the video's wait;
 Retro68 GCC -O2.  Cycles of one call; 8000 are 1 ms.
 a level compiled out: 0
-short text: 28594, SetFPos 1, FSWrite 1, PBFlushFile 0, FlushVol 0
-%ld: 40644, SetFPos 1, FSWrite 1, PBFlushFile 0, FlushVol 0
-%s: 30664, SetFPos 1, FSWrite 1, PBFlushFile 0, FlushVol 0
-%ld and %s: 44650, SetFPos 1, FSWrite 1, PBFlushFile 0, FlushVol 0
-short text with a stamp: 31066, SetFPos 1, FSWrite 1, PBFlushFile 0, FlushVol 0
-short text with a sink that does nothing: 28772, SetFPos 1, FSWrite 1, PBFlushFile 0, FlushVol 0
-an error, errors flushed: 28904, SetFPos 1, FSWrite 1, PBFlushFile 1, FlushVol 1
-a warning, all flushed: 28832, SetFPos 1, FSWrite 1, PBFlushFile 1, FlushVol 1
-below the set level: 266
-code and data of clog_mac.c, bytes: 2159 + 4 + 432
+short text: 6282, SetFPos 1, FSWrite 1, PBFlushFile 0, FlushVol 0
+%ld: 20064, SetFPos 1, FSWrite 1, PBFlushFile 0, FlushVol 0
+%s: 10260, SetFPos 1, FSWrite 1, PBFlushFile 0, FlushVol 0
+%ld and %s: 24070, SetFPos 1, FSWrite 1, PBFlushFile 0, FlushVol 0
+short text with a stamp: 6998, SetFPos 1, FSWrite 1, PBFlushFile 0, FlushVol 0
+short text with a sink that does nothing: 6360, SetFPos 1, FSWrite 1, PBFlushFile 0, FlushVol 0
+an error, errors flushed: 6600, SetFPos 1, FSWrite 1, PBFlushFile 1, FlushVol 1
+a warning, all flushed: 6524, SetFPos 1, FSWrite 1, PBFlushFile 1, FlushVol 1
+below the set level: 220
+code and data of clog_mac.c, bytes: 2534 + 4 + 432

@@ -474,6 +474,10 @@ static void test_timestamps(void)
     check(stamp_is(900000, 101, 100000, "200"),
           "timestamp borrows across a second");
     check(stamp_is(500000, 103, 499999, "2999"), "seconds are thousands");
+    /* each side of what 16 bits hold, and longer than the padding */
+    check(stamp_is(0, 165, 535000, "65535") &&
+          stamp_is(0, 165, 536000, "65536") &&
+          stamp_is(0, 100100, 0, "100000000"), "long times keep every digit");
 }
 
 /* Send stderr to test_stderr.log; returns what stderr_back wants */
@@ -980,6 +984,52 @@ static void test_long_line(void)
     remove("test_long.log");
 }
 
+/* The text before the first % is copied, not formatted: it is cut at the same
+   255, with a conversion on either side of the last place */
+static void test_long_plain_text(void)
+{
+    char big[600];
+    int plain, last;
+
+    memset(big, 'x', sizeof(big) - 1);
+    big[sizeof(big) - 1] = '\0';
+    clog_set_file("test_plain.log");
+    clog_init("TestApp", CLOG_LVL_INFO);
+    clog_set_network_sink(test_sink, NULL);
+    clock_back = 100;
+    clog_write(CLOG_LVL_ERR, big, 0);        /* no literal, so no -Wformat */
+    plain = sink_len == 255 && sink_exact;
+    strcpy(big + 238, "%d");
+    clog_write(CLOG_LVL_ERR, big, 12);
+    last = sink_len == 255 && sink_exact && strcmp(sink_buf + 253, "x1") == 0;
+    strcpy(big + 239, "%d");
+    big[238] = 'x';
+    clog_write(CLOG_LVL_ERR, big, 12);
+    check(plain && last && sink_len == 255 &&
+          strcmp(sink_buf + 253, "xx") == 0,
+          "long text is cut at 255 characters, conversions or not");
+    clock_back = 0;
+    clog_set_network_sink(NULL, NULL);
+    clog_shutdown();
+    remove("test_plain.log");
+}
+
+/* A conversion that gives nothing keeps the text before it */
+static void test_empty_conversion(void)
+{
+    clog_set_file("test_empty.log");
+    clog_init("TestApp", CLOG_LVL_INFO);
+    clog_set_network_sink(test_sink, NULL);
+    clock_back = 100;
+    CLOG_ERR("kept%s", "");
+    check(strcmp(sink_buf, "[       0][ERR] kept") == 0 && sink_exact,
+          "an empty conversion leaves the text");
+    clock_back = 0;
+    clog_set_network_sink(NULL, NULL);
+    clog_shutdown();
+    remove("test_empty.log");
+}
+
 /* vsnprintf cannot convert this wide character in the C locale */
 static void test_unformattable(void)
 {
@@ -1052,6 +1102,8 @@ int main(void)
     test_fsync_errors();
     test_sink_lifetime();
     test_long_line();
+    test_long_plain_text();
+    test_empty_conversion();
     test_unformattable();
     test_odd_bytes_and_level();
 

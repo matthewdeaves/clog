@@ -216,8 +216,10 @@ its line ending; a longer one is cut without a mark. On a 68000, clog's own
 functions use about 300 bytes of stack for a log call; the C library's
 `vsnprintf`, which formats the line, and your network sink need more.
 
-The library itself is about 2.3 KB of code and static data on a 68k, built with
-`-Os`.
+The library itself is about 2.5 KB of code and static data on a 68k, built with
+`-Os`. Text up to the first `%` is copied and only the rest goes to `vsnprintf`,
+so on a slow Mac a line without a `%` is much the cheapest
+([figures](../tests/cycles.txt)).
 
 ## Building for Classic Mac
 
