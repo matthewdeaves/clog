@@ -221,8 +221,7 @@ static void test_append(void)
 static void lose_one(void)
 {
     existing_file('TEXT', "");
-    check(clog_init("MacTest", CLOG_LVL_WARN) == 0,
-          "append mode takes an empty file");
+    check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init to lose a line");
     CLOG_ERR("first");
     g_write_err = ioErr;
     CLOG_ERR("lost");
@@ -238,8 +237,7 @@ static void test_lost_report(void)
 {
     /* MacTCP can move the file mark between writes */
     existing_file('TEXT', "");
-    check(clog_init("MacTest", CLOG_LVL_WARN) == 0,
-          "append mode takes an empty file");
+    check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init for the report");
     CLOG_ERR("first");
     g_pos = 0;
     CLOG_ERR("kept");
@@ -481,6 +479,37 @@ static void test_sink_shutdown_after_loss(void)
     clog_set_network_sink(NULL, NULL);
 }
 
+/* A sink that opens a new log, or not, and then logs */
+static int g_reinit, g_sink_calls;
+
+static void logging_sink(const char *msg, int len, void *user_data)
+{
+    (void)msg; (void)len; (void)user_data;
+    if (++g_sink_calls > 3)     /* stop a runaway recursion */
+        return;
+    if (g_reinit)
+        clog_init("MacTest", CLOG_LVL_WARN);
+    CLOG_ERR("from the sink");
+}
+
+static void test_sink_reentry(void)
+{
+    for (g_reinit = 0; g_reinit < 2; g_reinit++) {
+        existing_file('TEXT', "");
+        clog_init("MacTest", CLOG_LVL_WARN);
+        g_sink_calls = 0;
+        clog_set_network_sink(logging_sink, NULL);
+        CLOG_ERR("first");
+        check(g_sink_calls == 1 && g_open == 1 && file_is(FIRST),
+              g_reinit ? "the line goes to the log the sink opened"
+                       : "a log call inside the sink is dropped");
+        clog_set_network_sink(NULL, NULL);
+        CLOG_ERR("kept");
+        check(file_is(FIRST KEPT), "and later lines are not");
+        clog_shutdown();
+    }
+}
+
 static int name_is(const char *want)
 {
     return g_name[0] == strlen(want) &&
@@ -611,6 +640,7 @@ int main(void)
     test_sink_shutdown();
     test_lost_at_end();
     test_sink_shutdown_after_loss();
+    test_sink_reentry();
     test_reinit_and_null();
     test_file_names();
     test_too_long_name();

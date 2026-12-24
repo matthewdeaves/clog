@@ -12,6 +12,7 @@
 #include "clog.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -100,6 +101,16 @@ static int read_file(const char *path, char *buf, int bufsize)
     n = (int)fread(buf, 1, (size_t)(bufsize - 1), f);
     fclose(f);
     buf[n] = '\0';
+    return n;
+}
+
+/* How many descriptors are open: it rises if a file is left open */
+static int open_fds(void)
+{
+    int fd, n = 0;
+
+    for (fd = 0; fd < 64; fd++)
+        n += fcntl(fd, F_GETFD) != -1;
     return n;
 }
 
@@ -636,18 +647,10 @@ static void test_double_init(void)
     remove("test_double_init.log");
 }
 
-/* The lowest free descriptor: it rises if a log file is left open */
-static int next_fd(void)
-{
-    int fd = dup(0);
-    close(fd);
-    return fd;
-}
-
 static void test_reinit_and_null(void)
 {
     char buf[2048];
-    int fd = next_fd();
+    int fd = open_fds();
 
     clog_set_file("test_reinit.log");
     check(clog_set_level(CLOG_LVL_ERR) == -1, "set_level before init is -1");
@@ -655,11 +658,11 @@ static void test_reinit_and_null(void)
     check(clog_init("TestApp", CLOG_LVL_INFO) == 0, "init twice");
     check(clog_set_level(CLOG_LVL_DEBUG) == 0, "set_level after init is 0");
     clog_shutdown();
-    check(next_fd() == fd, "init twice leaves no file open");
+    check(open_fds() == fd, "init twice leaves no file open");
 
     clog_init("TestApp", CLOG_LVL_INFO);
     check(clog_init(NULL, CLOG_LVL_INFO) == -1, "init(NULL) returns -1");
-    check(next_fd() == fd, "init(NULL) shuts the open log");
+    check(open_fds() == fd, "init(NULL) shuts the open log");
     CLOG_ERR("after null");
     read_file("test_reinit.log", buf, (int)sizeof(buf));
     check(buf[0] == '\0', "nothing is logged after init(NULL)");
@@ -669,7 +672,7 @@ static void test_reinit_and_null(void)
 /* No log at all if the file cannot be opened or written */
 static void test_unwritable(void)
 {
-    int fd = next_fd();
+    int fd = open_fds();
 
     clog_set_file("no_such_folder/x.log");
     check(clog_init("TestApp", CLOG_LVL_INFO) == -1,
@@ -683,7 +686,7 @@ static void test_unwritable(void)
         clog_set_append(1);
         check(clog_init("TestApp", CLOG_LVL_INFO) == -1,
               "init fails when the run mark cannot be written");
-        check(next_fd() == fd, "and leaves nothing open");
+        check(open_fds() == fd, "and leaves nothing open");
         clog_set_append(0);
     }
 }
@@ -829,12 +832,15 @@ static int appends(const char *before, const char *after)
 
 static void test_append_line_ends(void)
 {
+    int fds = open_fds();
+
     check(appends("", "--- new run: TestApp ---\n"),
           "an empty file gets no empty line");
     check(appends("whole\n", "whole\n--- new run: TestApp ---\n"),
           "nor does a file that ends a line");
     check(appends("cut li", "cut li\n--- new run: TestApp ---\n"),
           "a cut last line is ended before the mark");
+    check(open_fds() == fds, "reading the last line leaves nothing open");
 }
 
 /* A file size limit stands in for a full disk */
@@ -903,6 +909,36 @@ static void test_torn_line(void)
           note[-10] == '\n',
           "the report after a torn line starts a line of its own");
     remove("test_torn.log");
+}
+
+/* A line stdio cannot write, without a flush asked for, is counted too */
+static void test_lost_unflushed(void)
+{
+    static char buf[32768];
+    char line[201];
+    struct rlimit old, cap;
+    const char *note;
+    int i;
+
+    memset(line, 'x', sizeof(line) - 1);
+    line[sizeof(line) - 1] = '\0';
+    clog_set_file("test_full.log");
+    clog_init("TestApp", CLOG_LVL_INFO);
+    getrlimit(RLIMIT_FSIZE, &old);
+    cap = old;
+    cap.rlim_cur = 0;
+    setrlimit(RLIMIT_FSIZE, &cap);
+    for (i = 0; i < 100; i++)   /* past any stdio buffer */
+        CLOG_ERR("%s", line);
+    setrlimit(RLIMIT_FSIZE, &old);
+    CLOG_ERR("kept");
+    clog_shutdown();
+
+    read_file("test_full.log", buf, (int)sizeof(buf));
+    note = strstr(buf, "][WRN] clog: lines lost: ");
+    check(note != NULL && strstr(note, "][ERR] kept\n") != NULL,
+          "a line lost without flushing is reported");
+    remove("test_full.log");
 }
 
 /* Lines and then a report of how many of them count as lost */
@@ -1006,6 +1042,7 @@ int main(void)
     test_unwritable();
     test_lost_lines();
     test_torn_line();
+    test_lost_unflushed();
     test_lost_report();
     test_lost_at_end();
     test_append_line_ends();
