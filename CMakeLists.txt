@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
-    project(clog VERSION 1.5.1 LANGUAGES C)
+    project(clog VERSION 1.6.0 LANGUAGES C)
 else()
     enable_language(C)          # the project adding clog may be C++ only
 endif()
