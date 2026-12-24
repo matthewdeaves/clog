@@ -59,6 +59,10 @@ A Classic Mac puts a file you have not given a path in the default folder
 `Disk:Folder:File`, as in `"Macintosh HD:Logs:MyApp Log"`, and the folders must
 exist. `clog_init` returns -1 for a locked file.
 
+On Linux and macOS a name without a path goes to the working directory. For a
+program started from the Finder that is `/`, where it may not write: give a full
+path, such as one in `Library/Logs` in the user's home folder.
+
 Launching your program again replaces the last log. To keep earlier runs, call
 `clog_set_append(1)` before `clog_init`; each run then starts with a line like
 `--- new run: MyApp ---`.
@@ -79,8 +83,10 @@ tr '\r' '\n' < "MyApp Log"
 The levels appear as `ERR`, `WRN`, `INF` and `DBG`, so to find warnings, use
 `grep -F '[WRN]'`.
 
-`[WRN] clog: lines lost: 3` means that three lines before it could not be written,
-usually because the disk was full. On Linux and macOS a program may also end with
+`[WRN] clog: lines lost: 3` means that lines before it could not be written, usually
+because the disk was full. On a Classic Mac, or with `CLOG_FLUSH_ALL`, there were
+three; on Linux and macOS without flushing there can be hundreds more, as they are
+written many at a time and lost together. There a program may also end with
 `clog: the end of the log may be missing` on stderr: the last lines may not be in the
 file.
 

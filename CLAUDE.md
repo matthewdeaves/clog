@@ -17,7 +17,7 @@ mkdir -p build && cd build && cmake .. && make && ctest --output-on-failure
 a third-party tool kept until the owner decides: not clog's code, leave them.
 
 CI also fails on: heap use (`test_no_heap_*`), 600 lines or more (`health`), a
-68k function over 384 bytes of stack, and a release tag that is not the
+68k function over 384 bytes of stack (as CI builds, without `-Os`), and a release tag that is not the
 project's version.
 
 `cmake --build build --target health` (CI runs it) needs `lizard` 1.24.3,

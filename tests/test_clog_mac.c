@@ -320,7 +320,8 @@ static void test_lost_report(void)
 static void test_long_uptime(void)
 {
     unsigned long k = ULONG_MAX / 150 + 1;   /* 3k ticks is 50k ms */
-    char want[64];
+    char want[80];
+    int i;
 
     check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init for uptime");
     g_ticks += 3 * k + 2;
@@ -328,7 +329,20 @@ static void test_long_uptime(void)
     g_file[g_len] = '\0';
     (void)sprintf(want, "[%8lu][ERR] late\r", 50 * k + 33);
     check(strcmp(g_file, want) == 0, "timestamp past the overflow point");
+
+    /* the longest report: it must fit its buffer, or it brings strange bytes */
+    g_len = 0;
+    g_short = 1;
+    g_short_writes = 1;
+    for (i = 0; i < 12; i++) {
+        CLOG_ERR("cut, then lost");
+        g_write_err = ioErr;
+    }
+    g_write_err = noErr;
     clog_shutdown();
+    g_file[g_len] = '\0';
+    (void)sprintf(want, "[\r[%8lu][WRN] clog: lines lost: 12\r", 50 * k + 33);
+    check(strcmp(g_file, want) == 0, "a late report of many lines is whole");
 }
 
 /* clog_init must say no, and leave nothing open or written */

@@ -214,7 +214,7 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR
                 -- -std=gnu89 -Iinclude -DCLOG_STRIP
         COMMAND shellcheck tests/old_gcc.sh
         COMMAND jscpd --min-lines 10 --ignore-identifiers --threshold 0
-                --reporters console
+                --formats-exts c:c,h --reporters console
                 src include
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         VERBATIM)
