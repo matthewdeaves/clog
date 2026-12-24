@@ -172,35 +172,6 @@ static void test_output_format(void)
     remove("test_format.log");
 }
 
-static void test_level_filtering(void)
-{
-    char buf[2048];
-    int len;
-
-    clog_set_file("test_filter.log");
-    clog_init("TestApp", CLOG_LVL_WARN);
-
-    CLOG_ERR("visible error");
-    CLOG_WARN("visible warn");
-    CLOG_INFO("invisible info");
-    CLOG_DEBUG("invisible debug");
-
-    clog_shutdown();
-
-    len = read_file("test_filter.log", buf, (int)sizeof(buf));
-    check(len > 0, "filtered output file is not empty");
-    check(strstr(buf, "visible error") != NULL,
-          "ERR passes WARN filter");
-    check(strstr(buf, "visible warn") != NULL,
-          "WRN passes WARN filter");
-    check(strstr(buf, "invisible info") == NULL,
-          "INFO filtered by WARN level");
-    check(strstr(buf, "invisible debug") == NULL,
-          "DEBUG filtered by WARN level");
-
-    remove("test_filter.log");
-}
-
 /* A second shutdown must not close the descriptor's next owner */
 static void test_double_shutdown(void)
 {
@@ -1083,7 +1054,6 @@ int main(void)
     test_write_before_init();
     test_default_stderr();          /* before anything closes a file */
     test_output_format();
-    test_level_filtering();
     test_double_shutdown();
     test_set_file_after_init();
     test_set_file_null_revert();

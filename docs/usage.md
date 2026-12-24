@@ -57,7 +57,8 @@ clog_set_file("debug.log");   /* before clog_init */
 A Classic Mac puts a file you have not given a path in the default folder
 (normally the folder the application is in). A Classic Mac path is written
 `Disk:Folder:File`, as in `"Macintosh HD:Logs:MyApp Log"`, and the folders must
-exist. `clog_init` returns -1 for a locked file.
+exist. `clog_init` returns -1 for a locked file, for one that is not of type `TEXT`,
+and for a name of more than 31 characters.
 
 On Linux and macOS a name without a path goes to the working directory. For a
 program started from the Finder that is `/`, where it may not write: give a full
@@ -103,6 +104,9 @@ the disk (Inside Macintosh IV).
 ```c
 clog_set_flush(CLOG_FLUSH_ALL);     /* before clog_init */
 ```
+
+After the crash, copy the log before you start the program again: a new run
+replaces it.
 
 | Mode | Classic Mac | POSIX |
 |------|-------------|-------|
