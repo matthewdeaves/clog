@@ -344,7 +344,7 @@ static void test_long_uptime(void)
 {
     unsigned long k = ULONG_MAX / 150 + 1;   /* 3k ticks is 50k ms */
     char want[96];
-    int i;
+    long i;
 
     check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init for uptime");
     g_ticks += 3 * k + 2;
@@ -353,23 +353,42 @@ static void test_long_uptime(void)
     (void)sprintf(want, "[%8lu][ERR] late\r", 50 * k + 33);
     check(strcmp(g_file, want) == 0, "timestamp past the overflow point");
 
-    /* the longest report, under a stamp of the full 31 characters: it must fit
-       its buffer, or it brings strange bytes */
+    /* the longest report, under a stamp of the full 31 characters and with a
+       count of six digits: it must fit its buffer, or it brings strange bytes */
     clog_set_stamp(STAMP "cut");
     g_len = 0;
     g_short = 1;
     g_short_writes = 1;
-    for (i = 0; i < 12; i++) {
+    for (i = 0; i < 100000L; i++) {
         CLOG_ERR("cut, then lost");
         g_write_err = ioErr;
     }
     g_write_err = noErr;
     clog_shutdown();
     g_file[g_len] = '\0';
-    (void)sprintf(want, "a\r" STAMP "[%8lu][WRN] clog: lines lost: 12\r",
+    (void)sprintf(want, "a\r" STAMP "[%8lu][WRN] clog: lines lost: 100000\r",
                   50 * k + 33);
     clog_set_stamp(NULL);
     check(strcmp(g_file, want) == 0, "a late report of many lines is whole");
+}
+
+/* a tick is 16 2/3 ms: each of the three rests */
+static void test_each_tick(void)
+{
+    check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init for ticks");
+    g_len = 0;
+    g_ticks += 1;
+    CLOG_ERR("1");
+    g_ticks += 1;
+    CLOG_ERR("2");
+    g_ticks += 1;
+    CLOG_ERR("3");
+    g_ticks += 1;
+    CLOG_ERR("4");
+    clog_shutdown();
+    check(file_is("[      16][ERR] 1\r[      33][ERR] 2\r"
+                  "[      50][ERR] 3\r[      66][ERR] 4\r"),
+          "one, two, three and four ticks after the start");
 }
 
 /* clog_init must say no, and leave nothing open or written */
@@ -789,6 +808,7 @@ int main(void)
     test_append();
     test_lost_report();
     test_long_uptime();
+    test_each_tick();
     test_errors();
     test_write_errors();
     test_flush_modes();

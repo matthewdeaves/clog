@@ -20,12 +20,12 @@ static struct {
     ClogNetworkSink   net_sink;
     void             *net_sink_data;
 } clog_cfg;
-
 static const char *clog_stamp = "";     /* before each line */
 
 /* How far a line must get: handed over, out of the library's buffer, on disk */
 enum { CLOG_PUT_PLAIN, CLOG_PUT_CHECK, CLOG_PUT_DISK };
-enum { PREFIX_MAX = 59 };       /* characters: clog_prefix writes no more */
+enum { STAMP_MAX = 31, DIGITS = 20, TAG_LEN = 7,       /* of clog_prefix */
+       PREFIX_MAX = STAMP_MAX + 1 + DIGITS + TAG_LEN };
 
 /* The backend.  port_open also marks a new run and starts the clock.  All that
    can fail return 0 or -1, setting clog_cfg.torn if part of a line is out. */
@@ -86,11 +86,11 @@ void clog_set_network_sink(ClogNetworkSink fn, void *user_data)
    being "][TAG] ".  No NUL: returns how many. */
 static int clog_prefix(char *to, unsigned long ms, const char *tag)
 {
-    char digits[20];                    /* a 64-bit long's */
+    char digits[DIGITS];                /* a 64-bit long's */
     char *d = digits + sizeof(digits), *p = to;
     const char *s;
 
-    for (s = clog_stamp; *s != '\0' && p < to + 31; s++)
+    for (s = clog_stamp; *s != '\0' && p < to + STAMP_MAX; s++)
         *p++ = *s;
     do {
         /* 16 bits a 68000 divides itself, far sooner than the library 32 */
@@ -104,8 +104,8 @@ static int clog_prefix(char *to, unsigned long ms, const char *tag)
     *p++ = '[';
     memcpy(p, d, (size_t)(digits + sizeof(digits) - d));
     p += digits + sizeof(digits) - d;
-    memcpy(p, tag, 7);
-    return (int)(p + 7 - to);
+    memcpy(p, tag, TAG_LEN);
+    return (int)(p + TAG_LEN - to);
 }
 
 /* Own buffer: a sink that shuts the log down is still reading the line's */
