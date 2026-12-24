@@ -8,14 +8,25 @@ One header, plain C89, no memory allocated. The same four log calls work on a
 ```c
 #include "clog.h"
 
-clog_init("MyApp", CLOG_LVL_INFO);
-CLOG_INFO("Connected to %s", peer_name);
-CLOG_ERR("Send failed: %d", err);
-clog_shutdown();
+int main(void)
+{
+    const char *peer = "PlayerTwo";
+
+    clog_set_file("MyApp Log");   /* not the program's own name */
+    if (clog_init("MyApp", CLOG_LVL_INFO) != 0)
+        return 1;                 /* the log file could not be opened */
+    CLOG_INFO("Connected to %s", peer);
+    CLOG_ERR("Send failed: %d", -23008);
+    clog_shutdown();
+    return 0;
+}
 ```
 
+The file `MyApp Log` then holds:
+
 ```
-[1234][INF] Connected to PlayerTwo
+[       0][INF] Connected to PlayerTwo
+[       0][ERR] Send failed: -23008
 ```
 
 The number is milliseconds since `clog_init`.
@@ -24,12 +35,12 @@ The number is milliseconds since `clog_init`.
 
 | Computer | Output |
 |---|---|
-| Classic Mac (68k and PowerPC) | A text file named after your app |
+| Classic Mac (68k and PowerPC) | A text file: the one you name, or one named after your app |
 | Linux, macOS, Mac OS X | stderr, or a file you name |
 
 You can also send each line to a function of your own, for example to read a
-Mac's log over the network. [docs/usage.md](docs/usage.md) covers that, flushing,
-appending, and leaving logging out of a release build.
+Mac's log over the network. [docs/usage.md](docs/usage.md) covers that, finding
+and opening the log on a Mac, flushing, appending and release builds.
 
 ## Add it to your project
 
@@ -64,8 +75,8 @@ For old Macs, see [building for Classic Mac](docs/usage.md#building-for-classic-
 ## Good to know
 
 - Log from your main loop, never from interrupt code.
-- On a Classic Mac every line is a disk write, so ship games with warnings and
-  errors only. [How](docs/usage.md#release-builds).
+- On a Classic Mac every line is a disk write, so think about
+  [release builds](docs/usage.md#release-builds).
 
 ## Used by
 

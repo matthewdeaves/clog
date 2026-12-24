@@ -1,5 +1,8 @@
 # Implementation Plan: clog Logging Library
 
+> History: the design as first written. It no longer matches the code. For how
+> clog behaves now, read `include/clog.h` and `docs/usage.md` at the root of the repository.
+
 **Branch**: `001-clog-library` | **Date**: 2026-02-28 | **Spec**: [spec.md](spec.md)
 **Input**: Feature specification from `/specs/001-clog-library/spec.md`
 

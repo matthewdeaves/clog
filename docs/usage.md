@@ -2,108 +2,119 @@
 
 The front page has the quick start. This is the detail.
 
-## Compile-time stripping
-
-```
--DCLOG_STRIP          # Remove all logging (zero overhead)
--DCLOG_MIN_LEVEL=2    # Keep only ERR and WRN
-```
-
 ## Release builds
 
 On a Classic Mac every line written is a synchronous File Manager call, so a
 game or other real-time program should ship with warnings and errors only,
 flushed to disk:
 
-```bash
-cmake ... -DCLOG_MIN_LEVEL=2   # applies to everything linking the clog target
-```
-
 ```c
 clog_set_flush(CLOG_FLUSH_ERRORS);
 clog_init("MyApp", CLOG_LVL_WARN);
 ```
 
-## Custom output file
+To leave the other calls out of the program altogether, set a level when you
+configure CMake. It applies to everything that links the `clog` target:
 
-```c
-clog_set_file("debug.log");   /* Call before clog_init */
-clog_init("MyApp", CLOG_LVL_DBG);
+```bash
+cmake -S . -B build -DCLOG_MIN_LEVEL=2   # keep CLOG_ERR and CLOG_WARN
 ```
 
-POSIX defaults to stderr. Classic Mac defaults to a text file named after the app.
+To remove every `CLOG_` call, define `CLOG_STRIP`, after clog has been added to
+your `CMakeLists.txt`:
 
-On Classic Mac, `clog_init` returns -1 rather than open an existing file whose
-type is not `TEXT`. If the application has the same name as the one passed to
-`clog_init` and sits in the default folder, choose another name with
-`clog_set_file`.
-
-## Append mode
-
-```c
-clog_set_file("debug.log");
-clog_set_append(1);           /* Preserve existing file content */
-clog_init("MyApp", CLOG_LVL_DBG);
+```cmake
+target_compile_definitions(clog PUBLIC CLOG_STRIP)
 ```
 
-## Flush mode
+Without CMake, pass `-DCLOG_MIN_LEVEL=2` or `-DCLOG_STRIP` to the compiler. A
+removed call does not evaluate its arguments.
 
-Control when log data is flushed to disk. Without flushing, data can be lost on crash — on Classic Mac, `FSWrite` alone provides no guarantee bytes reach disk (Inside Macintosh IV).
+## The log file
 
 ```c
-clog_set_flush(CLOG_FLUSH_ALL);     /* Flush every write to disk */
-clog_set_flush(CLOG_FLUSH_ERRORS);  /* Flush ERR and WARN only */
-clog_set_flush(CLOG_FLUSH_NONE);    /* No flush (default, fastest) */
-clog_init("MyApp", CLOG_LVL_DBG);
+clog_set_file("debug.log");   /* before clog_init */
 ```
 
-| Mode | Classic Mac | POSIX | Use case |
-|------|------------|-------|----------|
-| `CLOG_FLUSH_NONE` | No flush after `FSWrite` | No `fflush` or `fsync` (stdio buffering) | Maximum throughput |
-| `CLOG_FLUSH_ALL` | `FlushFile` after every write | `fflush` + `fsync` | Crash debugging |
-| `CLOG_FLUSH_ERRORS` | `FlushFile` for ERR/WARN | `fflush` + `fsync` for ERR/WARN | Balance: important messages survive, debug stays fast |
+Without this, POSIX systems write to stderr, and a Classic Mac writes to a file
+named after the `app_name` you gave `clog_init`, in the default folder (normally
+the folder the application is in). If the application itself has that name,
+`clog_init` returns -1, because clog will not open an existing file whose type
+is not `TEXT`: choose another name.
 
-## Network sink
+Each run replaces the file. To keep earlier runs, call `clog_set_append(1)`
+before `clog_init`; each run then starts with a line like
+`--- new run: MyApp ---`.
+
+On a Mac the file has type `TEXT`, creator `CLog` and Mac line endings. No
+application owns that creator, so double-clicking may not open it: drag it onto
+SimpleText, or use Open in any editor. SimpleText stops at 32 KB, so use
+another editor for a long log.
+
+## Flushing
+
+Without flushing, the last lines can be lost in a crash. On a Classic Mac,
+`FSWrite` alone does not promise that bytes reach the disk (Inside Macintosh
+IV).
 
 ```c
-void my_sink(const char *msg, int len, void *user_data) {
-    send_over_network(msg, len);
+clog_set_flush(CLOG_FLUSH_ERRORS);  /* before clog_init */
+```
+
+| Mode | Classic Mac | POSIX |
+|------|-------------|-------|
+| `CLOG_FLUSH_NONE` (default) | `FSWrite` only | stdio buffering; stderr appears at once |
+| `CLOG_FLUSH_ALL` | also `PBFlushFileSync` and `FlushVol` for every line | also `fflush` and `fsync` for every line |
+| `CLOG_FLUSH_ERRORS` | the same, for ERR and WARN | the same, for ERR and WARN |
+
+## Reading a log over the network
+
+clog does no networking. It can hand each line to a function of yours, which
+sends it however your program already talks:
+
+```c
+static void my_sink(const char *msg, int len, void *user_data)
+{
+    send_udp(user_data, msg, len);   /* your own send function */
 }
-clog_set_network_sink(my_sink, NULL);
+
+clog_set_network_sink(my_sink, my_socket);
 ```
 
-Each formatted log line is delivered to the callback before being written to file. Useful for remote log collection from Classic Macs. Re-entrant calls from within the sink are suppressed.
+On the other computer, run anything that prints what arrives. For UDP on port
+7356, for example:
 
-## Platforms
+```bash
+socat -u UDP-RECV:7356,reuseaddr -
+```
 
-| Platform | Output | Timestamp |
-|----------|--------|-----------|
-| POSIX | stderr or file (stdio) | gettimeofday() ms delta |
-| 68k Mac | File Manager text file | TickCount() ms delta |
-| PPC Mac | File Manager text file | TickCount() ms delta |
+The rules for the function are in `clog.h`. A line has no ending of its own, so
+add a newline if your receiver needs one.
 
-## Memory Footprint
+## Memory
 
-Static allocation only, zero heap usage:
-
-| Platform | State struct | Format buffer | Total |
-|----------|-------------|---------------|-------|
-| POSIX | ~50 bytes | 256 bytes | ~310 bytes |
-| Classic Mac | ~50 bytes | 384 bytes | ~440 bytes |
+No heap. The only sizeable static is the line buffer: 256 bytes on POSIX, 384 on
+a Classic Mac.
 
 ## Building for Classic Mac
 
-You need [Retro68](https://github.com/autc04/Retro68). Each build makes
-`libclog.a`.
+You need [Retro68](https://github.com/autc04/Retro68). Run these from the clog
+folder; each leaves a `libclog.a` in its build folder.
 
 ```bash
-# 68k (Retro68)
-mkdir -p build-68k && cd build-68k
-cmake .. -DCMAKE_TOOLCHAIN_FILE=~/Retro68-build/toolchain/m68k-apple-macos/cmake/retro68.toolchain.cmake
-make
+TC=~/Retro68-build/toolchain
 
-# PPC (Retro68)
-mkdir -p build-ppc && cd build-ppc
-cmake .. -DCMAKE_TOOLCHAIN_FILE=~/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
-make
+# 68k
+cmake -S . -B build-68k -DCMAKE_TOOLCHAIN_FILE=$TC/m68k-apple-macos/cmake/retro68.toolchain.cmake
+cmake --build build-68k
+
+# PowerPC
+cmake -S . -B build-ppc -DCMAKE_TOOLCHAIN_FILE=$TC/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+cmake --build build-ppc
+
+# Carbon (PowerPC, Mac OS X)
+cmake -S . -B build-carbon -DCMAKE_TOOLCHAIN_FILE=$TC/powerpc-apple-macos/cmake/retrocarbon.toolchain.cmake
+cmake --build build-carbon
 ```
+
+`cmake -S` and `-B` need CMake 3.13 or later.

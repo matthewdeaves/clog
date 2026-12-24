@@ -1,5 +1,8 @@
 # Feature Specification: clog Logging Library
 
+> History: the design as first written. It no longer matches the code. For how
+> clog behaves now, read `include/clog.h` and `docs/usage.md` at the root of the repository.
+
 **Feature Branch**: `001-clog-library`
 **Created**: 2026-02-28
 **Status**: Draft

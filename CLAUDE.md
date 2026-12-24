@@ -48,7 +48,7 @@ application or library names in the sources.
 - `src/clog_common.h` — private: settings, setters, level names and line building, included by the backend being built
 - `src/clog_posix.c` — fprintf to stderr/file, gettimeofday() timestamps
 - `src/clog_mac.c` — File Manager (Create/FSOpen/FSWrite/FSClose), TickCount() timestamps
-- `tests/test_clog.c` — POSIX-only test suite, returns 0/1
+- `tests/test_clog.c` — POSIX backend; `tests/test_clog_mac.c` — Mac backend over a fake File Manager; `tests/test_strip.c` — `CLOG_STRIP` and `CLOG_MIN_LEVEL`
 - `CMakeLists.txt` — selects implementation via `CMAKE_SYSTEM_NAME MATCHES "Retro68|RetroPPC"`, supports `add_subdirectory()` via `CLOG_BUILD_TESTS` option
 
 ## Retro68 Toolchain
@@ -58,4 +58,4 @@ application or library names in the sources.
 
 ## Spec Artifacts
 
-Design docs in `specs/001-clog-library/`: spec.md, plan.md, tasks.md, research.md, contracts/, data-model.md, quickstart.md. Constitution at `.specify/memory/constitution.md` (v2.0.0, 9 principles).
+History only (they no longer match the code): `spec.md` and `specs/001-clog-library/`: spec.md, plan.md, tasks.md, research.md, contracts/, data-model.md, quickstart.md. Constitution at `.specify/memory/constitution.md` (v2.0.0, 9 principles).
