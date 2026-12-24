@@ -542,7 +542,6 @@ static void test_default_stderr(void)
     remove("test_stdout.log");
 }
 
-static int sink_called = 0;
 static char sink_buf[512];
 static int sink_len = 0;
 static int sink_exact = 0;  /* len was the string's length, with no ending */
@@ -550,7 +549,6 @@ static int sink_exact = 0;  /* len was the string's length, with no ending */
 static void test_sink(const char *msg, int len, void *user_data)
 {
     (void)user_data;
-    sink_called = 1;
     sink_exact = len == (int)strlen(msg) && len > 0 &&
                  msg[len - 1] != '\n' && msg[len - 1] != '\r';
     if (len > (int)sizeof(sink_buf) - 1)
@@ -558,32 +556,6 @@ static void test_sink(const char *msg, int len, void *user_data)
     memcpy(sink_buf, msg, (size_t)len);
     sink_buf[len] = '\0';
     sink_len = len;
-}
-
-static void test_network_sink(void)
-{
-    sink_called = 0;
-    sink_buf[0] = '\0';
-    sink_len = 0;
-
-    clog_set_file("test_sink.log");
-    clog_set_network_sink(test_sink, NULL);
-    clog_init("TestApp", CLOG_LVL_INFO);
-
-    clock_back = 100;           /* a timestamp of 0, so the line is known */
-    CLOG_ERR("sink test %d", 7);
-    clock_back = 0;
-
-    check(sink_called == 1, "network sink was called");
-    check(sink_len > 0, "network sink received non-empty message");
-    check(strstr(sink_buf, "sink test 7") != NULL,
-          "network sink received formatted message");
-    check(sink_exact && sink_len == (int)strlen("[       0][ERR] sink test 7"),
-          "sink length is exact, with no line ending");
-
-    clog_shutdown();
-    clog_set_network_sink(NULL, NULL);
-    remove("test_sink.log");
 }
 
 /* The caller's text before each line, read anew at every one */
@@ -598,8 +570,8 @@ static void test_stamp(void)
     clog_init("TestApp", CLOG_LVL_INFO);
     clock_back = 100;
     CLOG_ERR("one");
-    check(strcmp(sink_buf, "day 1 Pear [       0][ERR] one") == 0,
-          "the sink gets the stamp");
+    check(strcmp(sink_buf, "day 1 Pear [       0][ERR] one") == 0 && sink_exact,
+          "the sink gets the stamp, and the exact length");
     clog_set_network_sink(NULL, NULL);
     strcpy(stamp, "0123456789012345678901234567890 cut");
     fwrite_fails = 1;
@@ -862,43 +834,8 @@ static void test_append_line_ends(void)
     check(open_fds() == fds, "reading the last line leaves nothing open");
 }
 
-/* A file size limit stands in for a full disk */
-static void test_lost_lines(void)
-{
-    char buf[2048];
-    struct rlimit old, cap;
-    const char *note;
-    int len;
-
-    signal(SIGXFSZ, SIG_IGN);
-    clog_set_file("test_lost.log");
-    clog_set_flush(CLOG_FLUSH_ALL);
-    clog_init("TestApp", CLOG_LVL_INFO);
-    CLOG_ERR("first");
-    len = read_file("test_lost.log", buf, (int)sizeof(buf));
-    getrlimit(RLIMIT_FSIZE, &old);
-    cap = old;
-    cap.rlim_cur = (rlim_t)len;
-    setrlimit(RLIMIT_FSIZE, &cap);
-    CLOG_ERR("one");
-    CLOG_ERR("two");
-    setrlimit(RLIMIT_FSIZE, &old);
-    CLOG_ERR("kept");
-    CLOG_ERR("more");
-    clog_shutdown();
-    clog_set_flush(CLOG_FLUSH_NONE);
-
-    read_file("test_lost.log", buf, (int)sizeof(buf));
-    note = strstr(buf, "][WRN] clog: lines lost: 2\n[");
-    check(note != NULL && strstr(note, "][ERR] kept\n") != NULL,
-          "lost lines are reported before the next line");
-    check(note != NULL && strstr(note + 20, "lines lost") == NULL,
-          "and only once");
-    remove("test_lost.log");
-}
-
-/* The limit falls inside a line: the report must not be glued to the part
-   that got out */
+/* A file size limit stands in for a full disk.  It falls inside a line: the
+   report must not be glued to the part that got out */
 static void test_torn_line(void)
 {
     char buf[2048];
@@ -906,6 +843,7 @@ static void test_torn_line(void)
     const char *note;
     int len;
 
+    signal(SIGXFSZ, SIG_IGN);       /* for the tests from here on */
     clog_set_file("test_torn.log");
     clog_set_flush(CLOG_FLUSH_ALL);
     clog_init("TestApp", CLOG_LVL_INFO);
@@ -1102,12 +1040,10 @@ int main(void)
     test_timestamps();
     test_clock_set_back();
     test_sink_reentry();
-    test_network_sink();
     test_stamp();
     test_runtime_level_change();
     test_reinit_and_null();
     test_unwritable();
-    test_lost_lines();
     test_torn_line();
     test_lost_unflushed();
     test_lost_report();
