@@ -71,11 +71,10 @@ void        clog_write(ClogLevel level, const char *fmt, ...)
 
 /* Convenience macros.  CLOG_STRIP (which wins) makes all four ((void)0);
  * CLOG_MIN_LEVEL=N does so for the levels above N.
- * They need C99 or GNU variadic macros: quiet the -pedantic warnings.  Clang
- * gives one where a macro is used, and GCC 3.0 to 4.5 cannot push and pop, so
- * for those this header is a system header. */
-#if !defined(__clang__) && defined(__GNUC__) && \
-    (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6))
+ * They need C99 or GNU variadic macros: quiet the -pedantic warning.  GCC 3.0
+ * to 4.5 cannot push and pop it, so there this header is a system header. */
+#if defined(__clang__) || (defined(__GNUC__) && \
+    (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6)))
 #define CLOG_HAS_DIAG_PUSH
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wvariadic-macros"
@@ -91,27 +90,27 @@ void        clog_write(ClogLevel level, const char *fmt, ...)
 #endif
 
 #if !defined(CLOG_STRIP) && (!defined(CLOG_MIN_LEVEL) || CLOG_MIN_LEVEL >= 1)
-#define CLOG_ERR(fmt, ...)   clog_write(CLOG_LVL_ERR, fmt, ##__VA_ARGS__)
+#define CLOG_ERR(...)   clog_write(CLOG_LVL_ERR, __VA_ARGS__)
 #else
-#define CLOG_ERR(fmt, ...)   ((void)0)
+#define CLOG_ERR(...)   ((void)0)
 #endif
 
 #if !defined(CLOG_STRIP) && (!defined(CLOG_MIN_LEVEL) || CLOG_MIN_LEVEL >= 2)
-#define CLOG_WARN(fmt, ...)  clog_write(CLOG_LVL_WARN, fmt, ##__VA_ARGS__)
+#define CLOG_WARN(...)  clog_write(CLOG_LVL_WARN, __VA_ARGS__)
 #else
-#define CLOG_WARN(fmt, ...)  ((void)0)
+#define CLOG_WARN(...)  ((void)0)
 #endif
 
 #if !defined(CLOG_STRIP) && (!defined(CLOG_MIN_LEVEL) || CLOG_MIN_LEVEL >= 3)
-#define CLOG_INFO(fmt, ...)  clog_write(CLOG_LVL_INFO, fmt, ##__VA_ARGS__)
+#define CLOG_INFO(...)  clog_write(CLOG_LVL_INFO, __VA_ARGS__)
 #else
-#define CLOG_INFO(fmt, ...)  ((void)0)
+#define CLOG_INFO(...)  ((void)0)
 #endif
 
 #if !defined(CLOG_STRIP) && (!defined(CLOG_MIN_LEVEL) || CLOG_MIN_LEVEL >= 4)
-#define CLOG_DEBUG(fmt, ...) clog_write(CLOG_LVL_DEBUG, fmt, ##__VA_ARGS__)
+#define CLOG_DEBUG(...) clog_write(CLOG_LVL_DEBUG, __VA_ARGS__)
 #else
-#define CLOG_DEBUG(fmt, ...) ((void)0)
+#define CLOG_DEBUG(...) ((void)0)
 #endif
 
 #ifdef CLOG_HAS_DIAG_PUSH

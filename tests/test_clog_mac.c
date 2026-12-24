@@ -73,7 +73,7 @@ OSErr GetFInfo(const unsigned char *n, short v, FInfo *info)
 OSErr HCreate(short v, long d, const unsigned char *n, long c, long t)
 { (void)d; return Create(n, v, c, t); }
 OSErr HOpenDF(short v, long d, const unsigned char *n, char p, short *ref)
-{ (void)d; (void)p; return FSOpen(n, v, ref); }
+{ (void)d; return p == fsRdWrPerm ? FSOpen(n, v, ref) : ioErr; }
 OSErr HGetFInfo(short v, long d, const unsigned char *n, FInfo *info)
 { (void)d; return GetFInfo(n, v, info); }
 OSErr FSClose(short ref) { (void)ref; g_open--; return noErr; }

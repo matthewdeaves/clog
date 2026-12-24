@@ -31,8 +31,9 @@ macOS print it to stderr):
 [       0][ERR] Send failed: -23008
 ```
 
-The number is milliseconds since `clog_init`. The line ending is added for you,
-and anything logged before `clog_init` is dropped.
+The number is milliseconds since `clog_init`; on a Classic Mac it moves in steps
+of about 17. The line ending is added for you, and anything logged before
+`clog_init` is dropped.
 
 ## Where the log goes
 

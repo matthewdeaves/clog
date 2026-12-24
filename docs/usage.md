@@ -81,7 +81,7 @@ one, use `CLOG_FLUSH_ALL`. On a Classic Mac,
 IV).
 
 ```c
-clog_set_flush(CLOG_FLUSH_ERRORS);  /* before clog_init */
+clog_set_flush(CLOG_FLUSH_ALL);     /* before clog_init */
 ```
 
 | Mode | Classic Mac | POSIX |

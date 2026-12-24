@@ -33,7 +33,7 @@ application or library names in the sources.
 ## Code Constraints
 
 - **C89/C90 strict** — no `//` comments, no mixed declarations, no VLAs
-- **Not `-pedantic` clean** — the variadic macros are C99; clog.h silences the warning for their definitions, but GCC 4.6+ and Clang still warn at each call, and `-pedantic-errors` fails. Build callers with `-Wall -Wextra`
+- **`-pedantic` clean for callers** (`tests/header.sh`): the variadic macros are C99, and clog.h silences the warning for their definitions; `-pedantic-errors` in C89 still fails. Keep them `CLOG_X(...)`: a named first parameter brings a warning at every call without arguments
 - **No dynamic allocation** — static buffers only (256B POSIX, 384B Mac)
 - **POSIX impl** needs `_XOPEN_SOURCE 600` before includes (old C libraries); Darwin must not have it
 - **Under 600 lines total** across clog.h + clog_common.h + clog_posix.c + clog_mac.c
