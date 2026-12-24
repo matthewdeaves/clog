@@ -13,6 +13,12 @@ clog — Minimal C89 logging library for Classic Macintosh and modern systems. O
 mkdir -p build && cd build && cmake .. && make && ctest --output-on-failure
 ```
 
+`cmake --build build --target health` needs `lizard` 1.24.3, `cppcheck` and
+`jscpd` 5.4.4: 60 lines and complexity 15 a function, no clone of 10 lines, no
+dead code. Sizes are lizard and not clang-tidy, which has no cyclomatic limit
+(its cognitive one fails other functions than this one did) and cannot read the
+Mac sources on a host.
+
 Cross-compiling for 68k, PPC and Carbon: the commands are in
 [docs/usage.md](docs/usage.md#building-for-classic-mac), and only there.
 
@@ -34,7 +40,7 @@ application or library names in the sources.
 ## Code Constraints
 
 - **C89/C90 strict** — no `//` comments, no mixed declarations, no VLAs
-- **`-pedantic` clean for callers** (`tests/header.sh`): the variadic macros are C99, and clog.h silences the warning for their definitions, under `-pedantic-errors` too. Keep them `CLOG_X(...)`: a named first parameter brings a warning at every call without arguments
+- **`-pedantic` clean for callers** (the `test_header_*` tests): the variadic macros are C99, and clog.h silences the warning for their definitions, under `-pedantic-errors` too. Keep them `CLOG_X(...)`: a named first parameter brings a warning at every call without arguments
 - **No dynamic allocation** — static buffers only (256B POSIX, 384B Mac)
 - **POSIX impl** needs `_XOPEN_SOURCE 600` before includes (old C libraries); Darwin must not have it
 - **Under 600 lines total** across clog.h + clog_common.h + clog_posix.c + clog_mac.c

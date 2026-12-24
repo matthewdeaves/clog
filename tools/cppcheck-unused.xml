@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<!-- Dead code: the functions of include/clog.h are used by programs, not here -->
+<suppressions>
+  <suppress><id>unusedFunction</id><symbolName>clog_init</symbolName></suppress>
+  <suppress><id>unusedFunction</id><symbolName>clog_shutdown</symbolName></suppress>
+  <suppress><id>unusedFunction</id><symbolName>clog_set_file</symbolName></suppress>
+  <suppress><id>unusedFunction</id><symbolName>clog_set_level</symbolName></suppress>
+  <suppress><id>unusedFunction</id><symbolName>clog_set_append</symbolName></suppress>
+  <suppress><id>unusedFunction</id><symbolName>clog_set_flush</symbolName></suppress>
+  <suppress><id>unusedFunction</id><symbolName>clog_set_network_sink</symbolName></suppress>
+  <suppress><id>unusedFunction</id><symbolName>clog_write</symbolName></suppress>
+</suppressions>

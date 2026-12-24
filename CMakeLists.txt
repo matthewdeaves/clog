@@ -89,10 +89,56 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
                  --test-command consumer)
     endif()
 
-    # clog.h under the strictest warnings, in C and C++
-    add_test(NAME test_header
-             COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/header.sh
-                     $<TARGET_FILE:clog>)
+    # clog.h, and calls to it, must compile without a warning under
+    # -pedantic-errors in C89 and C++98, with gcc and with clang; a wrong
+    # format argument must still be named; and a C++ program must link to the
+    # C library.
+    find_program(CLOG_GCC gcc)
+    find_program(CLOG_GXX g++)
+    find_program(CLOG_CLANG clang)
+    find_program(CLOG_CLANGXX clang++)
+    set(header ${CMAKE_CURRENT_SOURCE_DIR}/tests/header.cpp)
+    set(wrong ${CMAKE_CURRENT_BINARY_DIR}/wrong_format.c)
+    file(WRITE ${wrong}
+         "#include \"clog.h\"\nvoid f(void) { CLOG_ERR(\"%d\", \"x\"); }\n")
+    set(strict -pedantic-errors -Wall -Wextra -Werror -Wvariadic-macros
+        -I${CMAKE_CURRENT_SOURCE_DIR}/include)
+    foreach(name gcc clang)
+        if(name STREQUAL "gcc")
+            set(cc ${CLOG_GCC})
+            set(cxx ${CLOG_GXX})
+        else()
+            set(cc ${CLOG_CLANG})
+            set(cxx ${CLOG_CLANGXX})
+        endif()
+        if(NOT cc)
+            message(STATUS "${name} not found: its header tests are left out")
+            continue()
+        endif()
+        foreach(strip "" -DCLOG_STRIP)
+            add_test(NAME test_header_${name}${strip} COMMAND ${cc} -std=c89
+                     ${strict} ${strip} -x c -fsyntax-only ${header})
+            if(cxx)
+                add_test(NAME test_header_${name}_cxx${strip} COMMAND ${cxx}
+                         -std=c++98 ${strict} ${strip} -fsyntax-only ${header})
+            endif()
+        endforeach()
+        add_test(NAME test_header_${name}_format
+                 COMMAND ${cc} -std=c89 ${strict} -fsyntax-only ${wrong})
+        set_tests_properties(test_header_${name}_format PROPERTIES
+                             PASS_REGULAR_EXPRESSION "format")
+        if(cxx)
+            # without extern "C" this does not link; the second test runs it
+            set(program ${CMAKE_CURRENT_BINARY_DIR}/header_${name}_cpp)
+            add_test(NAME test_header_${name}_link COMMAND ${cxx} -std=c++98
+                     ${strict} ${header} $<TARGET_FILE:clog> -o ${program})
+            add_test(NAME test_header_${name}_run COMMAND ${program})
+            set_tests_properties(test_header_${name}_link PROPERTIES
+                                 FIXTURES_SETUP header_${name})
+            set_tests_properties(test_header_${name}_run PROPERTIES
+                                 FIXTURES_REQUIRED header_${name})
+        endif()
+    endforeach()
 
     # Anything but 1 to 4 must not compile: an enum name reads as 0
     foreach(bad CLOG_LVL_WARN 0 5)
@@ -118,4 +164,24 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
     target_compile_definitions(test_clog_carbon PRIVATE TARGET_API_MAC_CARBON=1)
     target_compile_options(test_clog_carbon PRIVATE -Wno-multichar)
     add_test(NAME test_clog_carbon COMMAND test_clog_carbon)
+endif()
+
+# cmake --build <dir> --target health: function sizes (lizard), dead code
+# (cppcheck) and clones of 10 lines or more (jscpd).  Only when clog is the
+# project, so that the name is not taken from a project that adds clog.
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR
+   AND NOT CMAKE_SYSTEM_NAME MATCHES "Retro68|RetroPPC|RetroCarbon")
+    # complexity 15, 60 lines, 7 parameters.  jscpd takes a share of all
+    # lines: 1.7 holds what the two backends share now (10 lines, 1.67%), so
+    # that another clone fails.
+    add_custom_target(health
+        COMMAND lizard -C 15 -L 60 -a 7 --warnings_only src include
+        COMMAND cppcheck --quiet --error-exitcode=1 --enable=unusedFunction
+                --check-level=exhaustive --suppress=staticFunction
+                --suppress-xml=tools/cppcheck-unused.xml -Iinclude src
+        COMMAND jscpd --min-lines 10 --ignore-identifiers --threshold 1.7
+                --reporters console
+                src include
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        VERBATIM)
 endif()

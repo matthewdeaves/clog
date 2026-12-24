@@ -1,4 +1,4 @@
-/* A caller of clog for tests/header.sh, compiled as C89 and as C++ */
+/* A caller of clog for the `test_header_*` tests, compiled as C89 and as C++ */
 #include "clog.h"
 
 int main(void)
