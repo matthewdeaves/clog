@@ -23,12 +23,20 @@ cmake -S . -B build-68k -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/m68k-app
 cmake --build build-68k && ctest --test-dir build-68k --output-on-failure
 ```
 
+The size is what a program carries for `clog_mac.c`: 2592 bytes of code, 4 of
+data and 432 of bss. The speed work took the code from 2159 to 2534; then 46
+bytes went to checking that the run mark was written whole and to keeping the
+plain text when `vsnprintf` fails, and 12 to choosing the flush before a
+lost-line report, which also saves a few cycles.
+
 `.specify/scripts`, `.specify/templates` and `.claude/commands/speckit.*` are
 a third-party tool kept until the owner decides: not clog's code, leave them.
 
-CI also fails on: heap use (`test_no_heap_*`), 600 lines or more (`health`), a
-68k function over 384 bytes of stack (as CI builds, without `-Os`), and a release tag that is not the
-project's version.
+CI also runs both backends' tests under AddressSanitizer and UBSan
+(`-DCMAKE_C_FLAGS=-fsanitize=address,undefined`), and fails on: heap use
+(`test_no_heap_*`), 600 lines or more (`health`), a 68k function over 384 bytes of
+stack (as CI builds, without `-Os`), and a release tag that is not the project's
+version.
 
 CI builds and tests on Ubuntu and macOS with their current compilers, and on
 Linux with GCC 2.95 and 3.3, and cross-compiles for 68k, PowerPC and Carbon
@@ -71,7 +79,8 @@ but a program of the owner's that is not on this machine calls it.
 - v1.7.0: `clog_set_stamp`; a line costs a 68000 a fifth to just over half of
   what it did (prefix by hand, text before the first `%` not formatted); an appended run
   on a POSIX log that cannot be read starts on a line of its own, and on a Mac
-  `clog_init` fails if the run's mark is cut short.
+  `clog_init` fails if the run's mark is cut short; a project that adds clog
+  gets no `-Werror` from it.
   On POSIX, a clock set back no longer holds the time at 0.
 - v1.6.1: a run appended after a cut line starts on a line of its own; smaller on a Mac;
   no library in the release any more, only the sources
@@ -97,7 +106,7 @@ but a program of the owner's that is not on this machine calls it.
 
 - `include/clog.h` — public API: 9 functions, 4 convenience macros, 3 flush mode constants, compile-time stripping via `CLOG_STRIP` / `CLOG_MIN_LEVEL`
 - `src/clog_common.h` — private: everything the backends share (settings, `clog_init`, `clog_write`, `clog_shutdown`, the lost-line report), included by the backend being built, which gives it five `clog_port_` functions
-- `src/clog_posix.c` — fprintf to stderr/file, gettimeofday() timestamps
+- `src/clog_posix.c` — fwrite to stderr or a file (fprintf for the run mark), gettimeofday() timestamps
 - `src/clog_mac.c` — File Manager (Create/FSOpen/FSWrite/FSClose), TickCount() timestamps
 - `tests/old_gcc.sh` — the build and tests under GCC 2.95 and 3.3, as CI runs them
 - `tests/test_clog.c` — POSIX backend; `tests/test_clog_mac.c` — Mac backend over a fake File Manager; `tests/test_strip.c` — `CLOG_STRIP` and `CLOG_MIN_LEVEL`

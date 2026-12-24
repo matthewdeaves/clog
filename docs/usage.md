@@ -179,7 +179,7 @@ LC_ALL=C sort -s -k1,1 pearx.log office.log
 ```
 
 `-s` keeps each log's own order for lines with the same time. The run
-mark has no stamp.
+mark has no stamp, so sorting puts an appended log's marks at the top.
 
 To collect the lines while the program runs, give each machine the network sink
 above and let one computer put all that arrives in one file:

@@ -30,9 +30,9 @@ int         clog_init(const char *app_name, ClogLevel level);
  * be missing; a Classic Mac cannot. */
 void        clog_shutdown(void);
 
-/* Call before clog_init: afterwards they return -1, as does clog_set_flush for
- * an unknown mode.  clog_set_file keeps the pointer, which must stay valid for
- * every later clog_init; NULL means the default file (POSIX: stderr). */
+/* Call before clog_init: while a log is open they return -1, as clog_set_flush
+ * does for an unknown mode.  clog_set_file keeps the pointer, which must stay
+ * valid for every later clog_init; NULL is the default (POSIX: stderr). */
 int         clog_set_file(const char *filename);
 int         clog_set_append(int enable);
 int         clog_set_flush(int mode);

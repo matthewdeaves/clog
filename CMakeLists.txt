@@ -11,9 +11,13 @@ set(CMAKE_C_STANDARD 90)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
-# Warnings
+# Warnings.  Errors only in clog's own build: a user's newer compiler must not
+# stop over one.
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-    add_compile_options(-Wall -Wextra -Werror)
+    add_compile_options(-Wall -Wextra)
+    if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+        add_compile_options(-Werror)
+    endif()
 endif()
 
 # Select platform implementation
@@ -113,6 +117,8 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
     file(WRITE ${after} "#include \"clog.h\"\n#define AFTER(...) __VA_ARGS__\n")
     set(strict -pedantic-errors -Wall -Wextra -Werror -Wvariadic-macros
         -I${CMAKE_CURRENT_SOURCE_DIR}/include)
+    # a library built under the sanitizers links only with their run times
+    string(REGEX MATCH "-fsanitize=[a-z,]+" sanitizers "${CMAKE_C_FLAGS}")
     foreach(name gcc clang)
         if(name STREQUAL "gcc")
             set(cc ${CLOG_GCC})
@@ -145,7 +151,8 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
             # without extern "C" this does not link; the second test runs it
             set(program ${CMAKE_CURRENT_BINARY_DIR}/header_${name}_cpp)
             add_test(NAME test_header_${name}_link COMMAND ${cxx} -std=c++98
-                     ${strict} ${header} $<TARGET_FILE:clog> -o ${program})
+                     ${strict} ${sanitizers} ${header} $<TARGET_FILE:clog>
+                     -o ${program})
             add_test(NAME test_header_${name}_run COMMAND ${program})
             set_tests_properties(test_header_${name}_link PROPERTIES
                                  FIXTURES_SETUP header_${name})

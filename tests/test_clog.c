@@ -15,6 +15,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <signal.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -28,14 +29,14 @@
 static int failures = 0;
 
 /* The library under test calls these (see CMakeLists.txt) */
-static long clock_back = 0;   /* seconds the clock has been set back */
 static int fsyncs = 0;
 static int fsync_fd = -1;     /* what was last synced */
 static int fsync_errno = 0;   /* fsync fails with this */
 static int fflush_fails = 0;  /* this many calls report failure */
 static int fclose_fails = 0;  /* the next close reports failure */
 static int fwrite_fails = 0;  /* the next write takes nothing */
-static long fixed_sec = 0;    /* non-zero: the time is exactly this */
+/* non-zero: the clock stands at this, so that a test's times are its own */
+static long fixed_sec = 0;
 static long fixed_usec = 0;
 
 /* used under their real names, which the build maps to these */
@@ -58,7 +59,6 @@ int fake_gettimeofday(struct timeval *tv, void *tz)
         tv->tv_sec = fixed_sec;
         tv->tv_usec = fixed_usec;
     }
-    tv->tv_sec -= clock_back;
     return rc;
 }
 
@@ -370,31 +370,35 @@ static void test_set_flush_modes(void)
     remove("test_flush.log");
 }
 
+static void line_at(long sec, long usec, const char *what)
+{
+    fixed_sec = sec;
+    fixed_usec = usec;
+    CLOG_INFO("%s", what);
+}
+
+/* Set back by seconds, or within one: no time passes, then it goes on */
 static void test_clock_set_back(void)
 {
-    unsigned long before = 0, back = 0, later = 0;
     char buf[2048];
 
-    clock_back = 0;
     clog_set_file("test_clock.log");
+    fixed_sec = 100;
+    fixed_usec = 500000;
     clog_init("TestApp", CLOG_LVL_INFO);
-    clock_back = -5;
-    CLOG_INFO("a");
-    clock_back = 100;
-    CLOG_INFO("b");
-    clock_back = 98;
-    CLOG_INFO("c");
-    clock_back = 0;
+    line_at(105, 500000, "a");
+    line_at(5, 500000, "b");
+    line_at(7, 500000, "c");
+    line_at(7, 100000, "d");
+    line_at(7, 300000, "e");
+    fixed_sec = 0;
     clog_shutdown();
 
     read_file("test_clock.log", buf, (int)sizeof(buf));
-    check(sscanf(buf, "[%lu][INF] a\n[%lu][INF] b\n[%lu][INF] c",
-                 &before, &back, &later) == 3, "three lines, set back or not");
-    /* below a second of real time passes between two lines here */
-    check(before >= 5000 && before < 6000, "the clock's time counts");
-    check(back == before, "a clock set back does not turn the time back");
-    check(later >= back + 2000 && later < back + 3000,
-          "and the time goes on from there");
+    check(strcmp(buf, "[    5000][INF] a\n[    5000][INF] b\n"
+                      "[    7000][INF] c\n[    7000][INF] d\n"
+                      "[    7200][INF] e\n") == 0,
+          "a clock set back does not turn the time back, and it goes on");
     remove("test_clock.log");
 }
 
@@ -481,6 +485,13 @@ static int stamp_is(long start_us, long now_s, long now_us, const char *ms)
 
 static void test_timestamps(void)
 {
+    char most[32];
+
+    /* the most a long of milliseconds holds: 20 digits where it has 64 bits */
+    sprintf(most, "%lu", ULONG_MAX);
+    check(stamp_is(0, 100 + (long)(ULONG_MAX / 1000),
+                   (long)(ULONG_MAX % 1000) * 1000, most),
+          "the longest time keeps every digit");
     check(stamp_is(200000, 100, 900000, "700"), "milliseconds in a second");
     check(stamp_is(900000, 101, 100000, "200"),
           "timestamp borrows across a second");
@@ -579,11 +590,11 @@ static void test_stamp(void)
     static char stamp[40] = "day 1 Pear ";
     char buf[2048];
 
+    fixed_sec = 100;
     clog_set_file("test_stamp.log");
     clog_set_network_sink(test_sink, NULL);
     clog_set_stamp(stamp);
     clog_init("TestApp", CLOG_LVL_INFO);
-    clock_back = 100;
     CLOG_ERR("one");
     check(strcmp(sink_buf, "day 1 Pear [       0][ERR] one") == 0 && sink_exact,
           "the sink gets the stamp, and the exact length");
@@ -594,7 +605,7 @@ static void test_stamp(void)
     CLOG_ERR("two");
     clog_set_stamp(NULL);
     CLOG_ERR("three");
-    clock_back = 0;
+    fixed_sec = 0;
     clog_shutdown();
 
     read_file("test_stamp.log", buf, (int)sizeof(buf));
@@ -978,14 +989,14 @@ static void test_long_line(void)
 
     memset(big, 'x', sizeof(big) - 1);
     big[sizeof(big) - 1] = '\0';
+    fixed_sec = 100;
     clog_set_file("test_long.log");
     clog_init("TestApp", CLOG_LVL_INFO);
     clog_set_network_sink(test_sink, NULL);
-    clock_back = 100;
     CLOG_ERR("%s", big);
     n = sink_len;
     CLOG_ERR("%.240s", big);
-    clock_back = 0;
+    fixed_sec = 0;
     clog_set_network_sink(NULL, NULL);
     clog_shutdown();
 
@@ -1004,10 +1015,10 @@ static void test_long_plain_text(void)
 
     memset(big, 'x', sizeof(big) - 1);
     big[sizeof(big) - 1] = '\0';
+    fixed_sec = 100;
     clog_set_file("test_plain.log");
     clog_init("TestApp", CLOG_LVL_INFO);
     clog_set_network_sink(test_sink, NULL);
-    clock_back = 100;
     clog_write(CLOG_LVL_ERR, big, 0);        /* no literal, so no -Wformat */
     plain = sink_len == 255 && sink_exact;
     strcpy(big + 238, "%d");
@@ -1019,7 +1030,7 @@ static void test_long_plain_text(void)
     check(plain && last && sink_len == 255 &&
           strcmp(sink_buf + 253, "xx") == 0,
           "long text is cut at 255 characters, conversions or not");
-    clock_back = 0;
+    fixed_sec = 0;
     clog_set_network_sink(NULL, NULL);
     clog_shutdown();
     remove("test_plain.log");
@@ -1028,14 +1039,14 @@ static void test_long_plain_text(void)
 /* A conversion that gives nothing keeps the text before it */
 static void test_empty_conversion(void)
 {
+    fixed_sec = 100;
     clog_set_file("test_empty.log");
     clog_init("TestApp", CLOG_LVL_INFO);
     clog_set_network_sink(test_sink, NULL);
-    clock_back = 100;
     CLOG_ERR("kept%s", "");
     check(strcmp(sink_buf, "[       0][ERR] kept") == 0 && sink_exact,
           "an empty conversion leaves the text");
-    clock_back = 0;
+    fixed_sec = 0;
     clog_set_network_sink(NULL, NULL);
     clog_shutdown();
     remove("test_empty.log");
@@ -1048,12 +1059,12 @@ static void test_unformattable(void)
     const char *fmt = "abc %ls";    /* not checked as C89 */
     char buf[2048];
 
+    fixed_sec = 100;
     clog_set_file("test_bad.log");
     clog_init("TestApp", CLOG_LVL_INFO);
     clog_set_network_sink(test_sink, NULL);
-    clock_back = 100;
     clog_write(CLOG_LVL_ERR, fmt, bad);
-    clock_back = 0;
+    fixed_sec = 0;
     clog_set_network_sink(NULL, NULL);
     clog_shutdown();
 
@@ -1064,20 +1075,31 @@ static void test_unformattable(void)
 }
 
 /* The sink's len bytes are the file's, a 0 among them too, as on a Mac; a
-   level that is none of the four has no tag */
+   level that is none of the four has no tag, one let through by
+   clog_set_level included */
 static void test_odd_bytes_and_level(void)
 {
-    static const char want[] = "[       0][ERR] a\0b\n[       0][???] c\n";
+    static const char want[] = "[       0][ERR] a\0b\n[       0][???] c\n"
+        "[       0][DBG] d\n[       0][???] e\n[       0][???] f\n";
     char buf[2048];
     int len;
 
+    fixed_sec = 100;
     clog_set_file("test_odd.log");
     clog_init("TestApp", CLOG_LVL_INFO);
-    clock_back = 100;
     CLOG_ERR("a%cb", 0);
     /* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): meant */
     clog_write((ClogLevel)0, "c");
-    clock_back = 0;
+    /* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): meant */
+    clog_set_level((ClogLevel)5);
+    clog_write(CLOG_LVL_DEBUG, "d");            /* the table's last */
+    /* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): meant */
+    clog_write((ClogLevel)5, "e");              /* and one past it */
+    /* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): meant */
+    clog_set_level((ClogLevel)-1);              /* GCC's enum: all pass */
+    /* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): meant */
+    clog_write((ClogLevel)-1, "f");
+    fixed_sec = 0;
     clog_shutdown();
 
     len = read_file("test_odd.log", buf, (int)sizeof(buf));

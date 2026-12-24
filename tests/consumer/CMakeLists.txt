@@ -6,6 +6,12 @@ project(consumer ${CONSUMER_LANGUAGE})
 
 add_subdirectory(../.. clog)
 
+# A user's newer compiler must not stop over a warning in clog
+get_directory_property(options DIRECTORY ../.. COMPILE_OPTIONS)
+if("-Werror" IN_LIST options)
+    message(FATAL_ERROR "clog gives -Werror to a project that adds it")
+endif()
+
 if(CONSUMER_LANGUAGE STREQUAL "CXX")
     add_executable(consumer ../header.cpp)
 else()

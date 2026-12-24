@@ -72,8 +72,8 @@ static unsigned long clog_port_ms(void)
     sec = now.tv_sec - clog_state.last.tv_sec;
     ms = now.tv_usec / 1000 - clog_state.last.tv_usec / 1000;
     clog_state.last = now;
-    return clog_state.ms += sec < 0 || (sec == 0 && ms < 0) ? 0 :  /* mull-ignore: cxx_lt_to_le, adds 0 */
-        (unsigned long)sec * 1000 + (unsigned long)ms;
+    return clog_state.ms += sec < 0 ? 0 : (unsigned long)sec * 1000 +
+        (unsigned long)(sec == 0 && ms < 0 ? 0 : ms);  /* mull-ignore: cxx_lt_to_le, 0 either way */
 }
 
 static int clog_port_drain(void)
