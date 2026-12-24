@@ -19,7 +19,6 @@ static struct {
     ClogNetworkSink   net_sink;
     void             *net_sink_data;
 } clog_cfg;
-
 /* Set while a line is being handled, so that a sink cannot recurse */
 static volatile int clog_in_write;
 
@@ -35,7 +34,8 @@ static volatile int clog_in_write;
 /* The three-letter tag in a line */
 #define CLOG_TAG(level)                                                     \
     ((level) == CLOG_LVL_ERR  ? "ERR" : (level) == CLOG_LVL_WARN ? "WRN" :  \
-     (level) == CLOG_LVL_INFO ? "INF" : (level) == CLOG_LVL_DBG  ? "DBG" : "???")
+     (level) == CLOG_LVL_INFO ? "INF" :                                     \
+     (level) == CLOG_LVL_DBG  ? "DBG" : "???")
 
 /* Appending: between runs, after a line ending if the file needs one */
 #define CLOG_RUN_MARK "%s--- new run: %.31s ---"

@@ -464,6 +464,7 @@ static void test_default_stderr(void)
     clog_init("TestApp", CLOG_LVL_INFO);
     CLOG_INFO("where");
     clog_shutdown();
+    fputs("after\n", stderr);    /* lost if shutdown closed stderr */
     fflush(stdout);
     fflush(stderr);
     dup2(old_out, 1);
@@ -475,6 +476,11 @@ static void test_default_stderr(void)
     read_file("test_stderr.log", err, (int)sizeof(err));
     check(strstr(err, "][INF] where\n") != NULL && out[0] == '\0',
           "the default destination is stderr, not stdout");
+    /* check() reports on stderr, so this one cannot use it */
+    if (strstr(err, "after\n") == NULL) {
+        printf("FAIL: shutdown leaves stderr open\n");
+        exit(1);
+    }
     remove("test_stdout.log");
     remove("test_stderr.log");
 }
@@ -638,7 +644,6 @@ static void test_unwritable(void)
     }
 }
 
-/* A file size limit stands in for a full disk */
 /* The test log, without its timestamps */
 static const char *unstamped(const char *path)
 {
@@ -732,6 +737,7 @@ static void test_append_line_ends(void)
           "a cut last line is ended before the mark");
 }
 
+/* A file size limit stands in for a full disk */
 static void test_lost_lines(void)
 {
     char buf[2048];
@@ -877,6 +883,7 @@ static void test_long_line(void)
 
 int main(void)
 {
+    test_default_stderr();      /* first: no earlier shutdown */
     test_init_success();
     test_output_format();
     test_level_filtering();
@@ -890,7 +897,6 @@ int main(void)
     test_set_append_after_init();
     test_set_flush_modes();
     test_usec_borrow();
-    test_default_stderr();
     test_clock_set_back();
     test_sink_reentry();
     test_network_sink();

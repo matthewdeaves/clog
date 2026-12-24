@@ -59,7 +59,6 @@ int clog_init(const char *app_name, ClogLevel level)
                      app_name) < 0 ||
              fflush(clog_state.fp) != 0)) {
             fclose(clog_state.fp);
-            clog_state.fp = NULL;
             return -1;
         }
     } else {
@@ -77,10 +76,8 @@ void clog_shutdown(void)
     if (!clog_cfg.initialized)
         return;
 
-    if (clog_state.fp != NULL && clog_state.fp != stderr)
+    if (clog_state.fp != stderr)
         fclose(clog_state.fp);
-
-    clog_state.fp = NULL;
     clog_cfg.initialized = 0;
 }
 
