@@ -20,11 +20,17 @@ CI also fails on: heap use (`test_no_heap_*`), 600 lines or more (`health`), a
 68k function over 384 bytes of stack (as CI builds, without `-Os`), and a release tag that is not the
 project's version.
 
+CI builds and tests on Ubuntu and macOS with their current compilers, and on
+Linux with GCC 2.95 and 3.3, and cross-compiles for 68k, PowerPC and Carbon
+with Retro68. It does not run the Classic Mac builds, on a Mac or an emulator,
+or build with Apple's own GCC.
+
 `cmake --build build --target health` (CI runs it) needs `lizard` 1.24.3,
 `cppcheck`, `clang-tidy`, `shellcheck` and `jscpd` 5.4.4: 60 lines and
-complexity 15 a function, no clone of 10 lines, no dead code, no finding. A
-finding is mended, or excused where it stands. Sizes are lizard and not
-clang-tidy, which has no cyclomatic limit.
+complexity 15 a function, no clone of 10 lines, no dead code (macros
+and struct fields by `tools/unused.cmake`), no finding. A finding is mended, or
+excused where it stands. Sizes are lizard and not clang-tidy, which has no
+cyclomatic limit.
 
 `cmake --build build --target mutants` (before a release; image
 `home-server/retro-ci:3-council`, Mull for clang 19) must catch 80 % of the
@@ -48,6 +54,8 @@ but a program of the owner's that is not on this machine calls it.
 
 ## Recent Changes
 
+- v1.7.0: `clog_set_stamp`; an appended run on a POSIX log that cannot be read
+  starts on a line of its own.
 - v1.6.1: a run appended after a cut line starts on a line of its own; smaller on a Mac;
   no library in the release any more, only the sources
 - v1.6.0: default Mac log name `<app_name> Log`;
@@ -70,7 +78,7 @@ but a program of the owner's that is not on this machine calls it.
 
 ## Architecture
 
-- `include/clog.h` — public API: 8 functions, 4 convenience macros, 3 flush mode constants, compile-time stripping via `CLOG_STRIP` / `CLOG_MIN_LEVEL`
+- `include/clog.h` — public API: 9 functions, 4 convenience macros, 3 flush mode constants, compile-time stripping via `CLOG_STRIP` / `CLOG_MIN_LEVEL`
 - `src/clog_common.h` — private: everything the backends share (settings, `clog_init`, `clog_write`, `clog_shutdown`, the lost-line report), included by the backend being built, which gives it five `clog_port_` functions
 - `src/clog_posix.c` — fprintf to stderr/file, gettimeofday() timestamps
 - `src/clog_mac.c` — File Manager (Create/FSOpen/FSWrite/FSClose), TickCount() timestamps

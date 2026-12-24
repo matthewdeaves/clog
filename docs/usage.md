@@ -11,7 +11,9 @@ flushed to disk:
 
 ```c
 clog_set_flush(CLOG_FLUSH_ERRORS);
-clog_init("MyApp", CLOG_LVL_WARN);
+if (clog_init("MyApp", CLOG_LVL_WARN) != 0) {
+    /* no log file: carry on, and every CLOG_ call does nothing */
+}
 ```
 
 To leave the other calls out of the program altogether, set a level, a number
@@ -143,16 +145,78 @@ socat -u UDP-RECV:7356,reuseaddr -
 The line that marks a new run in a file is not sent; there, a new run shows as
 the time starting again from 0. The rules for the network sink are in `clog.h`.
 
+## Logs from several machines
+
+To follow a fault across a network game, give every line a time the machines
+share and the machine's name. The stamp is your own text, put before each line:
+
+```c
+static char stamp[32];          /* at most 31 characters are used */
+
+clog_set_stamp(stamp);
+/* then, whenever your shared clock moves (from <stdio.h>): */
+sprintf(stamp, "%08lu %.8s ", shared_time, machine_name);
+```
+
+Put the time first, at a fixed width, and the logs sort into one:
+
+```bash
+tr '\r' '\n' < "PearX Log" > pearx.log      # for a file from a Classic Mac
+sort -s -k1,1 pearx.log office.log
+```
+
+`-s` keeps each log's own order for lines with the same time. The line that
+marks a new run has no stamp.
+
+To collect the lines while the program runs, give each machine the network sink
+above and let one computer put all that arrives in one file:
+
+```bash
+socat -u UDP-RECV:7356,reuseaddr - >> all.log
+```
+
+## What led up to an error
+
+Writing every step to disk is too slow for a game on a Mac SE. Keep the last few
+steps in memory of your own, which costs no formatting and no disk, and log them
+when something goes wrong:
+
+```c
+#define PAST 60
+
+static struct { const char *what; long value; } past[PAST];
+static unsigned long noted;
+
+static void note(const char *what, long value)    /* what: a literal */
+{
+    past[noted % PAST].what = what;
+    past[noted % PAST].value = value;
+    noted++;
+}
+
+static void tell_past(void)
+{
+    unsigned long i = noted > PAST ? noted - PAST : 0;
+
+    for (; i < noted; i++)
+        CLOG_ERR("before: %s %ld", past[i % PAST].what, past[i % PAST].value);
+}
+```
+
+Call `note("seam", board)` in play and `tell_past()` after the `CLOG_ERR` that
+says what went wrong. The lines carry the time at which they are told; keep your
+game's tick in the record if you need when each thing happened.
+
 ## Memory
 
 clog takes no heap of its own (on POSIX, stdio may). The only sizeable static is
-the line buffer: 256 bytes on POSIX, 384 on a Classic Mac. So a line, prefix
-included, holds at most 255 characters on POSIX and 383 on a Classic Mac, plus
+the line buffer: 256 bytes on POSIX, 384 on a Classic Mac. So a line, stamp and
+prefix included, holds at most 255 characters on POSIX and 383 on a Classic Mac, plus
 its line ending; a longer one is cut without a mark. On a 68000, clog's own
-functions use under 300 bytes of stack for a log call; the C library's
+functions use about 300 bytes of stack for a log call; the C library's
 `vsnprintf`, which formats the line, and your network sink need more.
 
-The library itself is about 2.2 KB of code and static data on a 68k, built with
+The library itself is about 2.3 KB of code and static data on a 68k, built with
 `-Os`.
 
 ## Building for Classic Mac
