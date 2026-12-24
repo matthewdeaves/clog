@@ -488,7 +488,7 @@ static void test_timestamps(void)
     char most[32];
 
     /* the most a long of milliseconds holds: 20 digits where it has 64 bits */
-    sprintf(most, "%lu", ULONG_MAX);
+    sprintf(most, "%lu", (unsigned long)ULONG_MAX);
     check(stamp_is(0, 100 + (long)(ULONG_MAX / 1000),
                    (long)(ULONG_MAX % 1000) * 1000, most),
           "the longest time keeps every digit");
