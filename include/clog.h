@@ -26,7 +26,7 @@ typedef enum {
 #define CLOG_FLUSH_ALL    1  /* Flush to disk after every write */
 #define CLOG_FLUSH_ERRORS 2  /* Flush to disk for ERR and WARN only */
 
-/* Lifecycle: clog_init returns 0, or -1 if the file cannot be opened: check it, because
+/* clog_init returns 0, or -1 if the file cannot be opened: check it, because
  * after -1 every log call does nothing.  An open log is shut down first, even
  * when app_name is NULL (-1).  The last run's file is replaced unless
  * clog_set_append(1).  The default Classic Mac file is "<app_name> Log" (name
@@ -53,8 +53,8 @@ int         clog_set_level(ClogLevel level);
 typedef void (*ClogNetworkSink)(const char *msg, int len, void *user_data);
 void        clog_set_network_sink(ClogNetworkSink fn, void *user_data);
 
-/* Logging: NOT interrupt-safe: never call this, or a CLOG_ macro, from a MacTCP ASR
- * or an Open Transport notifier (the functions the network code calls back at
+/* NOT interrupt-safe: never call this, or a CLOG_ macro, from a MacTCP ASR or
+ * an Open Transport notifier (the functions the network code calls back at
  * interrupt time).  Set a flag there and log from the main loop.  Single
  * thread only.  A call before clog_init is dropped.  The line ending is added.
  * A line, prefix included, is cut without any mark at 255 characters (POSIX)
