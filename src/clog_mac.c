@@ -15,7 +15,6 @@
 #include <string.h>
 
 #include <Files.h>
-#include <Memory.h>
 #include <Timer.h>
 
 /* Buffer for formatted log output.  384 bytes provides ~350 chars of

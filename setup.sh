@@ -37,17 +37,6 @@ ensure_bashrc_export() {
     fi
 }
 
-install_packages() {
-    if command -v apt-get &>/dev/null; then
-        sudo apt-get install -y "$@"
-    elif command -v brew &>/dev/null; then
-        brew install "$@"
-    else
-        echo "  [!!] No supported package manager found (need apt or brew)"
-        exit 1
-    fi
-}
-
 # ── Check core prerequisites ────────────────────────────────────
 
 echo "Checking prerequisites..."
@@ -138,6 +127,4 @@ echo "  68k library:     $SCRIPT_DIR/build-m68k/libclog.a"
 echo "  PPC library:     $SCRIPT_DIR/build-ppc/libclog.a"
 echo ""
 echo "Run 'source ~/.bashrc' to pick up CLOG_DIR in this shell."
-echo ""
-echo "Next step: set up peertalk (https://github.com/matthewdeaves/peertalk)"
 echo ""
