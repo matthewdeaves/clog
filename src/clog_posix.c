@@ -32,6 +32,7 @@ static const char *cut_line(FILE *fp, const char *path)
         ftell(fp) > 0) {  /* mull-ignore: cxx_gt_to_ge,cxx_replace_scalar_call_nz */
         FILE *in = fopen(path, "r");
 
+        last = 0;       /* mull-ignore: cxx_assign_const, unread: as cut */
         if (in != NULL) {
             if (fseek(in, -1L, SEEK_END) == 0)
                 last = getc(in);
