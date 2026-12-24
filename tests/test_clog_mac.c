@@ -136,10 +136,13 @@ OSErr FSWrite(short ref, long *count, const void *buf)
     if (g_write_err) { *count = 0; return g_write_err; }
     if (g_short > 0 && g_short < *count) {
         long n = g_short;
-        if (g_short_writes > 0 && --g_short_writes == 0) {
-            g_short = 0;
-            if (g_then_full)
-                g_write_err = ioErr;
+        if (g_short_writes > 0) {
+            g_short_writes--;
+            if (g_short_writes == 0) {
+                g_short = 0;
+                if (g_then_full)
+                    g_write_err = ioErr;
+            }
         }
         *count = n;
         memcpy(g_file + g_pos, buf, (size_t)n);
@@ -303,8 +306,8 @@ static void test_lost_report(void)
     g_short = 4;
     g_short_writes = 1;
     CLOG_ERR("cut");
+    g_write_err = ioErr;        /* shutdown cannot report it either */
     clog_init("MacTest", CLOG_LVL_WARN);
-    g_write_err = ioErr;
     CLOG_ERR("lost");
     g_write_err = noErr;
     CLOG_ERR("kept");
@@ -323,7 +326,7 @@ static void test_long_uptime(void)
     g_ticks += 3 * k + 2;
     CLOG_ERR("late");
     g_file[g_len] = '\0';
-    sprintf(want, "[%8lu][ERR] late\r", 50 * k + 33);
+    (void)sprintf(want, "[%8lu][ERR] late\r", 50 * k + 33);
     check(strcmp(g_file, want) == 0, "timestamp past the overflow point");
     clog_shutdown();
 }
@@ -421,9 +424,11 @@ static void test_errors(void)
 static void test_flush_modes(void)
 {
     static const int modes[] = { CLOG_FLUSH_NONE, CLOG_FLUSH_ALL };
-    int i, before, vol;
+    int i;
 
     for (i = 0; i < 2; i++) {
+        int before, vol;
+
         clog_set_flush(modes[i]);
         clog_init("MacTest", CLOG_LVL_DBG);
         before = g_flushes;
@@ -471,8 +476,11 @@ static void test_lost_at_end(void)
     int writes;
 
     lose_one();
+    g_ticks += 3;
     clog_shutdown();
-    check(file_is(FIRST LOST1), "shutdown reports a lost line");
+    g_ticks -= 3;
+    check(file_is(FIRST "[      50][WRN] clog: lines lost: 1\r"),
+          "shutdown reports a lost line, with its own time");
 
     lose_one();
     g_write_err = ioErr;
@@ -594,6 +602,7 @@ static void flush_fails(OSErr *err, const char *name)
     g_len = 0;
     *err = ioErr;
     CLOG_ERR("one");
+    /* cppcheck-suppress redundantAssignment ; the call above reads it */
     *err = noErr;
     CLOG_ERR("two");
     CLOG_ERR("three");
@@ -690,14 +699,12 @@ int main(void)
     g_file[g_len] = '\0';
     check(strstr(g_file, "[       0][WRN] careful 3\r") != NULL, "line format");
 
-    memset(big, 'x', sizeof(big) - 1);
-    big[sizeof(big) - 1] = '\0';
+    memset(big, 'x', sizeof(big));  /* no NUL: the precisions bound it */
     g_len = 0;
-    CLOG_ERR("%s", big);
+    CLOG_ERR("%.600s", big);
     check(g_len == 384 && g_file[383] == '\r', "long line cut to the buffer");
-    big[368] = '\0';            /* 383 characters fit, and no more */
-    g_len = 0;
-    CLOG_ERR("%s", big);
+    g_len = 0;                  /* 383 characters fit, and no more */
+    CLOG_ERR("%.368s", big);
     check(g_len == 384 && g_file[383] == '\r', "and at exactly one too many");
 
     clog_shutdown();

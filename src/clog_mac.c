@@ -57,14 +57,12 @@ static OSErr mark_run(const char *app_name)
 {
     char mark[64];
     char last = '\r';
-    long count = 1, size = 0;
+    long count = 1, size;
     OSErr err;
 
     /* Was the last line cut?  A failed call ends it here: a byte not read
        leaves the mark before the end, where the run mark would overwrite. */
-    err = SetFPos(clog_state.ref_num, fsFromLEOF, 0);
-    if (err == noErr)
-        err = GetEOF(clog_state.ref_num, &size);
+    err = GetEOF(clog_state.ref_num, &size);
     if (err == noErr && size > 0) {     /* an empty file refuses the seek */
         err = SetFPos(clog_state.ref_num, fsFromLEOF, -1);
         if (err == noErr)
@@ -89,7 +87,7 @@ static int clog_port_open(const char *app_name)
     /* not the application's own name */
     fname = clog_cfg.custom_file;
     if (fname == NULL) {
-        snprintf(default_name, sizeof(default_name), "%.27s Log", app_name);
+        (void)snprintf(default_name, sizeof(default_name), "%.27s Log", app_name);
         fname = default_name;
     }
 
@@ -135,7 +133,7 @@ static int clog_port_put(const char *line, int len, int how)
     if (SetFPos(clog_state.ref_num, fsFromLEOF, 0) != noErr)
         return -1;
     if (FSWrite(clog_state.ref_num, &count, line) != noErr || count != len) {
-        failed = -1;
+        failed = -1;    /* mull-ignore: cxx_assign_const, only != 0 is asked */
         if (count > 0)
             clog_cfg.torn = 1;
     }
@@ -145,9 +143,9 @@ static int clog_port_put(const char *line, int len, int how)
     if (how == CLOG_PUT_DISK) {
         pb.ioParam.ioRefNum = clog_state.ref_num;
         if (PBFlushFileSync(&pb) != noErr)
-            failed = -1;
+            failed = -1;    /* mull-ignore: cxx_assign_const, only != 0 is asked */
         if (FlushVol(NULL, clog_state.vref) != noErr)
-            failed = -1;
+            failed = -1;    /* mull-ignore: cxx_assign_const, only != 0 is asked */
     }
     return failed;
 }

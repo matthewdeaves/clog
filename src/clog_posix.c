@@ -24,13 +24,19 @@ static struct {
 static const char *cut_line(FILE *fp, const char *path)
 {
     int last = '\n';
-    FILE *in;
 
-    if (fseek(fp, 0L, SEEK_END) == 0 && ftell(fp) > 0 &&
-        (in = fopen(path, "r")) != NULL) {
-        if (fseek(in, -1L, SEEK_END) == 0)
-            last = getc(in);
-        fclose(in);
+    /* some libraries open "a" at the start; glibc, at the end, needs no seek */
+    if (fseek(fp, 0L, SEEK_END) == 0 &&  /* mull-ignore: cxx_replace_scalar_call_zr */
+        /* an empty file fails the seek below as well: this spares opening it,
+           or a terminal whose seek succeeds */
+        ftell(fp) > 0) {  /* mull-ignore: cxx_gt_to_ge,cxx_replace_scalar_call_nz */
+        FILE *in = fopen(path, "r");
+
+        if (in != NULL) {
+            if (fseek(in, -1L, SEEK_END) == 0)
+                last = getc(in);
+            (void)fclose(in);       /* only read from */
+        }
     }
     return last == '\n' ? "" : "\n";
 }
@@ -46,9 +52,9 @@ static int clog_port_open(const char *app_name)
             return -1;
         if (clog_cfg.append &&
             (fprintf(fp, CLOG_RUN_MARK,
-                     cut_line(fp, clog_cfg.custom_file), app_name) < 0 ||
+                     cut_line(fp, clog_cfg.custom_file), app_name) < 0 ||  /* mull-ignore: cxx_lt_to_le, never 0 */
              fflush(fp) != 0)) {
-            fclose(fp);
+            (void)fclose(fp);       /* already failing */
             return -1;
         }
     }
@@ -65,7 +71,7 @@ static unsigned long clog_port_ms(void)
     gettimeofday(&now, NULL);
     sec = now.tv_sec - clog_state.start_time.tv_sec;
     usec = now.tv_usec - clog_state.start_time.tv_usec;
-    if (usec < 0) {
+    if (usec < 0) {     /* mull-ignore: cxx_lt_to_le, 0 gives the same ms */
         sec -= 1;
         usec += 1000000;
     }
@@ -84,7 +90,7 @@ static int clog_port_drain(void)
 static int clog_port_put(const char *line, int len, int how)
 {
     /* without this, macOS lets nothing more be written after a failure */
-    clearerr(clog_state.fp);
+    clearerr(clog_state.fp);  /* mull-ignore: cxx_remove_void_call */
     if (fwrite(line, 1, (size_t)len, clog_state.fp) != (size_t)len) {
         clog_cfg.torn = 1;
         return -1;
@@ -107,5 +113,5 @@ static void clog_port_close(void)
     /* nothing to return an error with: say it where it can still be seen */
     if (clog_state.fp != stderr &&
         (fclose(clog_state.fp) != 0 || clog_cfg.lost))
-        fputs("clog: the end of the log may be missing\n", stderr);
+        (void)fputs("clog: the end of the log may be missing\n", stderr);
 }

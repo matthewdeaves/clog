@@ -3,6 +3,8 @@
 # the matching old Debian (see .github/workflows/ci.yml).  Run it as
 #   sh tests/old_gcc.sh SUITE COMPILER "FLAGS"
 # from the clog folder.  It installs packages: not for your own computer.
+# The flags are meant to split into words.
+# shellcheck disable=SC2086
 set -e
 
 suite=$1
@@ -27,9 +29,9 @@ for def in -DCLOG_STRIP -DCLOG_MIN_LEVEL=2; do
     "$out/strip"
 done
 
-# test_clog.c fakes the library's clock, fsync, fflush and fclose
+# test_clog.c fakes the library's clock, fsync, fflush, fclose and fwrite
 $cc $flags -Dgettimeofday=fake_gettimeofday -Dfsync=fake_fsync \
-    -Dfflush=fake_fflush -Dfclose=fake_fclose \
+    -Dfflush=fake_fflush -Dfclose=fake_fclose -Dfwrite=fake_fwrite \
     -c src/clog_posix.c -o "$out/faked.o"
 $cc $flags tests/test_clog.c "$out/faked.o" -o "$out/posix"
 
