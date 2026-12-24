@@ -1,7 +1,7 @@
 /*
  * test_strip.c -- built once with CLOG_STRIP and once for each
- * CLOG_MIN_LEVEL: a macro above the level must not even evaluate its
- * arguments.
+ * CLOG_MIN_LEVEL, and by tests/consumer: a macro above the level must not
+ * even evaluate its arguments.
  */
 
 #include "clog.h"
@@ -16,15 +16,15 @@
 
 int main(void)
 {
-    int evaluated = 0;
+    int evaluated = 0;           /* a bit for each level's macro */
 
     clog_init("StripTest", CLOG_LVL_DBG);
-    CLOG_ERR("%d", ++evaluated);
-    CLOG_WARN("%d", ++evaluated);
-    CLOG_INFO("%d", ++evaluated);
-    CLOG_DEBUG("%d", ++evaluated);
+    CLOG_ERR("%d", evaluated |= 1);
+    CLOG_WARN("%d", evaluated |= 2);
+    CLOG_INFO("%d", evaluated |= 4);
+    CLOG_DEBUG("%d", evaluated |= 8);
     clog_shutdown();
 
-    printf("%d of %d arguments evaluated\n", evaluated, KEPT);
-    return evaluated == KEPT ? 0 : 1;
+    printf("levels kept up to %d, evaluated mask %d\n", KEPT, evaluated);
+    return evaluated == (1 << KEPT) - 1 ? 0 : 1;
 }

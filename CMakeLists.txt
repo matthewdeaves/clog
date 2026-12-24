@@ -63,6 +63,21 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
         add_test(NAME ${name} COMMAND ${name})
     endforeach()
 
+    # A project that adds clog and sets the level for the whole build: its own
+    # code must get the level too
+    add_test(NAME test_consumer COMMAND ${CMAKE_CTEST_COMMAND}
+             --build-and-test ${CMAKE_CURRENT_SOURCE_DIR}/tests/consumer
+                              ${CMAKE_CURRENT_BINARY_DIR}/consumer
+             --build-generator ${CMAKE_GENERATOR}
+             --build-options -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
+                             -DCLOG_MIN_LEVEL=2 -DCLOG_BUILD_TESTS=OFF
+             --test-command consumer)
+
+    # clog.h under the strictest warnings, in C and C++
+    add_test(NAME test_header
+             COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/header.sh
+                     $<TARGET_FILE:clog>)
+
     # Anything but 1 to 4 must not compile: an enum name reads as 0
     foreach(bad CLOG_LVL_WARN 0 5)
         add_test(NAME test_bad_min_level_${bad}

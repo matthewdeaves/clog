@@ -71,10 +71,11 @@ void        clog_write(ClogLevel level, const char *fmt, ...)
 
 /* Convenience macros.  CLOG_STRIP (which wins) makes all four ((void)0);
  * CLOG_MIN_LEVEL=N does so for the levels above N.
- * They need C99 or GNU variadic macros: quiet the -pedantic warning.  GCC 3.0
- * to 4.5 cannot push and pop it, so there this header is a system header. */
-#if defined(__clang__) || (defined(__GNUC__) && \
-    (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6)))
+ * They need C99 or GNU variadic macros: quiet the -pedantic warnings.  Clang
+ * gives one where a macro is used, and GCC 3.0 to 4.5 cannot push and pop, so
+ * for those this header is a system header. */
+#if !defined(__clang__) && defined(__GNUC__) && \
+    (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6))
 #define CLOG_HAS_DIAG_PUSH
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wvariadic-macros"
