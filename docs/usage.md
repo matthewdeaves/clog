@@ -1,6 +1,7 @@
 # Using clog
 
-The front page has the quick start. This is the detail.
+The front page has the quick start. This is the detail. As there, "Classic Mac"
+includes the Carbon build.
 
 ## Release builds
 
@@ -15,7 +16,8 @@ clog_init("MyApp", CLOG_LVL_WARN);
 
 To leave the other calls out of the program altogether, set a level, a number
 from 1 (errors only) to 4, when you configure CMake. A level name such as
-`CLOG_LVL_WARN` does not compile. It applies to everything that links the `clog` target:
+`CLOG_LVL_WARN` does not compile. It applies to everything that links the `clog`
+target:
 
 ```bash
 cmake -S . -B build -DCLOG_MIN_LEVEL=2   # keep CLOG_ERR and CLOG_WARN
@@ -33,8 +35,8 @@ removed call does not evaluate its arguments, so either setting can leave a
 variable of yours unused, and your compiler may warn about it.
 
 `CLOG_STRIP` removes only the `CLOG_` macros' calls. `clog_init` and
-`clog_shutdown` are ordinary functions, so guard them, or the program still
-creates an empty log:
+`clog_shutdown` are ordinary functions, so guard them, or a program that logs to
+a file still creates an empty one:
 
 ```c
 #ifndef CLOG_STRIP
@@ -61,7 +63,7 @@ Launching your program again replaces the last log. To keep earlier runs, call
 `clog_set_append(1)` before `clog_init`; each run then starts with a line like
 `--- new run: MyApp ---`.
 
-A Classic Mac or Carbon build writes a file of type `TEXT`, creator `CLog`, whose
+A Classic Mac build writes a file of type `TEXT`, creator `CLog`, whose
 lines end with a carriage return; on Linux and macOS they end with a newline. No
 application owns that creator, so double-clicking may not open it: drag it onto
 SimpleText, or use Open in any editor. SimpleText stops at 32 KB, so use
@@ -88,7 +90,7 @@ clog_set_flush(CLOG_FLUSH_ALL);     /* before clog_init */
 | Mode | Classic Mac | POSIX |
 |------|-------------|-------|
 | `CLOG_FLUSH_NONE` (default) | `FSWrite` only | stdio buffering; stderr appears at once |
-| `CLOG_FLUSH_ALL` | also `PBFlushFileSync` and `FlushVol` for every line | also `fflush` and `fsync` for every line |
+| `CLOG_FLUSH_ALL` | also `PBFlushFileSync` and `FlushVol` for every line | also `fflush` and, for a file, `fsync` for every line |
 | `CLOG_FLUSH_ERRORS` | the same, for ERR and WARN | the same, for ERR and WARN |
 
 ## Reading a log over the network
@@ -121,8 +123,10 @@ The rules for the network sink are in `clog.h`.
 
 ## Memory
 
-No heap. The only sizeable static is the line buffer: 256 bytes on POSIX, 384 on
-a Classic Mac. On a 68000, clog's own functions use under 300 bytes of stack for
+clog takes no heap of its own (on POSIX, stdio may). The only sizeable static is
+the line buffer: 256 bytes on POSIX, 384 on a Classic Mac. So a line, prefix
+included, holds at most 255 characters on POSIX and 383 on a Classic Mac, plus
+its line ending; a longer one is cut without a mark. On a 68000, clog's own functions use under 300 bytes of stack for
 a log call; the C library's `vsnprintf`, which formats the line, and your network
 sink need more.
 

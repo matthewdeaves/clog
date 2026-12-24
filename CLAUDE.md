@@ -27,7 +27,7 @@ application or library names in the sources.
   `CLOG_LVL_DEBUG`; `clog_set_level` returns int; lost lines are reported;
   `CLOG_MIN_LEVEL` outside 1-4 is a compile error; `clog_level_name` removed;
   failed flushes count as lost lines; `clog_shutdown` reports lines lost at the
-  end of a run; `setup.sh` removed.
+  end of a run; a C++-only project can add clog; `setup.sh` removed.
 - v1.5.0: `CLOG_MIN_LEVEL` CMake option for release builds; `clog_mac.c` calls
   `va_end`; host test of the Mac backend (`tests/test_clog_mac.c`).
 
@@ -48,12 +48,13 @@ application or library names in the sources.
 - `src/clog_mac.c` — File Manager (Create/FSOpen/FSWrite/FSClose), TickCount() timestamps
 - `tests/old_gcc.sh` — the build and tests under GCC 2.95 and 3.3, as CI runs them
 - `tests/test_clog.c` — POSIX backend; `tests/test_clog_mac.c` — Mac backend over a fake File Manager; `tests/test_strip.c` — `CLOG_STRIP` and `CLOG_MIN_LEVEL`
-- `CMakeLists.txt` — selects implementation via `CMAKE_SYSTEM_NAME MATCHES "Retro68|RetroPPC"`, supports `add_subdirectory()` via `CLOG_BUILD_TESTS` option
+- `CMakeLists.txt` — selects implementation via `CMAKE_SYSTEM_NAME MATCHES "Retro68|RetroPPC|RetroCarbon"`, supports `add_subdirectory()` via `CLOG_BUILD_TESTS` option
 
 ## Retro68 Toolchain
 
 - 68k: `CMAKE_SYSTEM_NAME` = `Retro68`, toolchain = `retro68.toolchain.cmake`
 - PPC: `CMAKE_SYSTEM_NAME` = `RetroPPC`, toolchain = `retroppc.toolchain.cmake`
+- Carbon: `CMAKE_SYSTEM_NAME` = `RetroCarbon`, toolchain = `retrocarbon.toolchain.cmake`
 
 ## Spec Artifacts
 
