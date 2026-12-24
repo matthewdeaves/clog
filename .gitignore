@@ -2,9 +2,7 @@
 build/
 build-68k/
 build-ppc/
-
-# Autorun logs
-logs/
+build-carbon/
 
 # Object files
 *.o

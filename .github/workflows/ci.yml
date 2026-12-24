@@ -10,7 +10,7 @@ jobs:
   build-posix:
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-24.04, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -26,19 +26,20 @@ jobs:
         run: cd build && ctest --output-on-failure
 
   static-analysis:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Install cppcheck
         run: sudo apt-get update && sudo apt-get install -y cppcheck
 
+      # missingIncludeSystem: cppcheck is not given the system headers, and
+      # the Mac ones (Files.h) are not on this runner
       - name: Run cppcheck
         run: |
           cppcheck --error-exitcode=1 \
             --enable=warning,performance \
             --suppress=missingIncludeSystem \
-            --inline-suppr \
             -I include \
             src/
 
@@ -49,7 +50,7 @@ jobs:
 
   # Cross-compilation jobs: the code compiles for the Classic Mac targets
   build-68k:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     container:
       image: ghcr.io/matthewdeaves/retro68@sha256:cb5e53206f742cc49f4c7e6d5e12ef31928c309321479e7b6c5e5e0524e6ad3b
     steps:
@@ -62,7 +63,7 @@ jobs:
           make
 
   build-ppc:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     container:
       image: ghcr.io/matthewdeaves/retro68@sha256:cb5e53206f742cc49f4c7e6d5e12ef31928c309321479e7b6c5e5e0524e6ad3b
     steps:
