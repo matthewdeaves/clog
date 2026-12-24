@@ -27,9 +27,9 @@ for def in -DCLOG_STRIP -DCLOG_MIN_LEVEL=2; do
     "$out/strip"
 done
 
-# test_clog.c expects the library's clock and fsync to be its own fakes
+# test_clog.c expects the library's clock, fsync and fflush to be its fakes
 $cc $flags -Dgettimeofday=fake_gettimeofday -Dfsync=fake_fsync \
-    -c src/clog_posix.c -o "$out/faked.o"
+    -Dfflush=fake_fflush -c src/clog_posix.c -o "$out/faked.o"
 $cc $flags tests/test_clog.c "$out/faked.o" -o "$out/posix"
 
 cd "$out"

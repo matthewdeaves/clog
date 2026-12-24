@@ -26,11 +26,13 @@ static int failures = 0;
 static long clock_back = 0;   /* seconds the clock has been set back */
 static int fsyncs = 0;
 static int fsync_errno = 0;   /* fsync fails with this */
+static int fflush_fails = 0;  /* this many calls report failure */
 static long fixed_sec = 0;    /* non-zero: the time is exactly this */
 static long fixed_usec = 0;
 
 int fake_gettimeofday(struct timeval *tv, void *tz);
 int fake_fsync(int fd);
+int fake_fflush(FILE *fp);
 
 int fake_gettimeofday(struct timeval *tv, void *tz)
 {
@@ -53,6 +55,17 @@ int fake_fsync(int fd)
         return -1;
     }
     return 0;
+}
+
+int fake_fflush(FILE *fp)
+{
+    int rc = fflush(fp);
+    if (fflush_fails) {
+        fflush_fails--;
+        errno = EIO;
+        return EOF;
+    }
+    return rc;
 }
 
 static void check(int condition, const char *name)
@@ -626,6 +639,99 @@ static void test_unwritable(void)
 }
 
 /* A file size limit stands in for a full disk */
+/* The test log, without its timestamps */
+static const char *unstamped(const char *path)
+{
+    static char text[2048];
+    char buf[2048];
+    const char *s;
+    char *d = text;
+    int stamped = 0;
+
+    read_file(path, buf, (int)sizeof(buf));
+    for (s = buf; *s != '\0'; s++) {
+        if (stamped && *s != ']')
+            continue;
+        stamped = *s == '[' && (s == buf || s[-1] == '\n');
+        *d++ = *s;
+    }
+    *d = '\0';
+    return text;
+}
+
+#define LOST1 "[][WRN] clog: lines lost: 1\n"
+
+/* Lines and reports of lost ones, with chosen flushes failing */
+static void test_lost_report(void)
+{
+    clog_set_file("test_report.log");
+    clog_set_flush(CLOG_FLUSH_ALL);
+    clog_init("TestApp", CLOG_LVL_INFO);
+    fsync_errno = EIO;
+    CLOG_ERR("one");            /* lost, nothing torn */
+    fsync_errno = 0;
+    fflush_fails = 1;
+    CLOG_ERR("two");            /* the report fails */
+    CLOG_ERR("three");          /* and is repeated, on a new line */
+    fsync_errno = EIO;
+    CLOG_ERR("four");
+    fsync_errno = 0;
+    CLOG_ERR("five");           /* nothing torn any more */
+    fflush_fails = 1;
+    CLOG_ERR("six");            /* lost and torn */
+    CLOG_ERR("seven");          /* reported on a new line */
+    check(strcmp(unstamped("test_report.log"),
+                 "[][ERR] one\n" LOST1 "[][ERR] two\n"
+                 "\n" LOST1 "[][ERR] three\n[][ERR] four\n"
+                 LOST1 "[][ERR] five\n[][ERR] six\n"
+                 "\n" LOST1 "[][ERR] seven\n") == 0,
+          "a failed report is repeated until one gets through");
+
+    fflush_fails = 1;
+    CLOG_ERR("eight");          /* lost and torn, when the log is replaced */
+    clog_init("TestApp", CLOG_LVL_INFO);
+    fsync_errno = EIO;
+    CLOG_ERR("nine");
+    fsync_errno = 0;
+    CLOG_ERR("ten");
+    clog_shutdown();
+    clog_set_flush(CLOG_FLUSH_NONE);
+    check(strcmp(unstamped("test_report.log"),
+                 "[][ERR] nine\n" LOST1 "[][ERR] ten\n") == 0,
+          "a new log has nothing lost or torn");
+    remove("test_report.log");
+}
+
+/* clog_init in append mode over a file holding before */
+static int appends(const char *before, const char *after)
+{
+    char buf[2048];
+    FILE *f = fopen("append_end.log", "w");
+
+    if (f == NULL)
+        return 0;
+    fputs(before, f);
+    fclose(f);
+    clog_set_file("append_end.log");
+    clog_set_append(1);
+    clog_init("TestApp", CLOG_LVL_INFO);
+    clog_shutdown();
+    clog_set_append(0);
+    read_file("append_end.log", buf, (int)sizeof(buf));
+    remove("append_end.log");
+    return strcmp(buf, after) == 0;
+}
+
+static void test_append_line_ends(void)
+{
+    check(appends("", "--- new run: TestApp ---\n"),
+          "an empty file gets no empty line");
+    check(appends("whole\n", "whole\n--- new run: TestApp ---\n"),
+          "nor does a file that ends a line");
+    check(appends("cut li", "cut li\n--- new run: TestApp ---\n"),
+          "a cut last line is ended before the mark");
+}
+
 static void test_lost_lines(void)
 {
     char buf[2048];
@@ -794,6 +900,8 @@ int main(void)
     test_unwritable();
     test_lost_lines();
     test_torn_line();
+    test_lost_report();
+    test_append_line_ends();
     test_fsync_errors();
     test_sink_lifetime();
     test_long_line();

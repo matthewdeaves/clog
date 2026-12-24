@@ -1,8 +1,7 @@
-/* clog_posix.c — POSIX: stdio output to stderr or a file, gettimeofday()
-   timestamps in ms from clog_init */
+/* clog_posix.c — POSIX: stdio to stderr or a file, ms from gettimeofday() */
 
-/* For vsnprintf, gettimeofday and fsync, on old C libraries too.  Darwin
-   declares them anyway, and asking for a standard there hides fsync. */
+/* For vsnprintf, gettimeofday and fsync on old C libraries.  Darwin declares
+   them anyway, and asking for a standard there hides fsync. */
 #if !defined(__APPLE__) && !defined(_XOPEN_SOURCE)
 #define _XOPEN_SOURCE 600
 #endif
@@ -20,6 +19,22 @@ static struct {
     FILE              *fp;
     int                torn;            /* a lost line may be partly written */
 } clog_state;
+
+/* "\n" if a crash or a full disk cut the file's last line.  Only a file with
+   a length is opened to read it, so that no pipe or terminal can block. */
+static const char *cut_line(FILE *fp, const char *path)
+{
+    int last = '\n';
+    FILE *in;
+
+    if (fseek(fp, 0L, SEEK_END) == 0 && ftell(fp) > 0 &&
+        (in = fopen(path, "r")) != NULL) {
+        if (fseek(in, -1L, SEEK_END) == 0)
+            last = getc(in);
+        fclose(in);
+    }
+    return last == '\n' ? "" : "\n";
+}
 
 int clog_init(const char *app_name, ClogLevel level)
 {
@@ -39,7 +54,9 @@ int clog_init(const char *app_name, ClogLevel level)
         if (clog_state.fp == NULL)
             return -1;
         if (clog_cfg.append &&
-            (fprintf(clog_state.fp, CLOG_RUN_MARK "\n", app_name) < 0 ||
+            (fprintf(clog_state.fp, CLOG_RUN_MARK "\n",
+                     cut_line(clog_state.fp, clog_cfg.custom_file),
+                     app_name) < 0 ||
              fflush(clog_state.fp) != 0)) {
             fclose(clog_state.fp);
             clog_state.fp = NULL;
@@ -67,9 +84,8 @@ void clog_shutdown(void)
     clog_cfg.initialized = 0;
 }
 
-/* Say how many lines were lost; keep the count if that fails too.  After
-   a failed write the report starts a new line: stdio cannot say whether part
-   of one got out, so there may be an empty line instead. */
+/* Say how many lines were lost.  After a failed write it starts a new line:
+   stdio cannot say whether part of one got out, so it may be an empty one. */
 static void report_lost(unsigned long ms)
 {
     if (fprintf(clog_state.fp, "%s" CLOG_LOST_LINE "\n",
@@ -120,8 +136,7 @@ void clog_write(ClogLevel level, const char *fmt, ...)
     if (fprintf(clog_state.fp, "%s\n", buf) < 0)
         failed = clog_state.torn = 1;
 
-    /* fflush empties stdio's buffer into the kernel; fsync puts the
-     * kernel's on disk */
+    /* stdio's buffer to the kernel, then the kernel's to disk */
     if (CLOG_WANTS_FLUSH(level)) {
         if (fflush(clog_state.fp) != 0)
             failed = clog_state.torn = 1;

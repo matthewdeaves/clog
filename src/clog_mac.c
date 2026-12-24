@@ -1,5 +1,4 @@
-/* clog_mac.c — Classic Mac and Carbon: File Manager output, TickCount()
-   timestamps in ms from clog_init */
+/* clog_mac.c — Classic Mac and Carbon: File Manager, ms from TickCount() */
 
 /* Retro68 newlib needs C99 visibility for vsnprintf */
 #define _ISOC99_SOURCE
@@ -11,22 +10,20 @@
 #include <Files.h>
 #include <Timer.h>
 
-/* One line: the prefix and about 350 characters of message */
-#define CLOG_BUF_SIZE 384
-
+#define CLOG_BUF_SIZE 384               /* prefix and about 350 of message */
 static char buf[CLOG_BUF_SIZE];
 
 static struct {
     char              app_name[32];
     unsigned long     start_ticks;
     short             ref_num;
+    short             vref;             /* the log's volume */
     int               torn;             /* a lost line was partly written */
 } clog_state;
 
-/* Create the file, or check that an existing one is a text log: truncating an
-   application would destroy its data fork (the code, on PowerPC).  Then open
-   it.  Carbon dropped the classic open-by-name calls; the HFS ones take
-   vRefNum + dirID (0/0 = default directory). */
+/* Create the file, or check that an existing one is a text log (truncating an
+   application would destroy its code on PowerPC), then open it.  Carbon has
+   only the HFS calls: vRefNum + dirID 0/0 is the default directory. */
 static OSErr open_log(ConstStr255Param pname)
 {
     OSErr err;
@@ -75,7 +72,7 @@ int clog_init(const char *app_name, ClogLevel level)
     clog_state.app_name[31] = '\0';
     clog_cfg.min_level = level;
 
-    /* "<app> Log", so as not to be the application's own name */
+    /* not the application's own name */
     fname = clog_cfg.custom_file;
     if (fname == NULL) {
         snprintf(default_name, sizeof(default_name), "%.27s Log",
@@ -93,9 +90,11 @@ int clog_init(const char *app_name, ClogLevel level)
     if (open_log(pname) != noErr)
         return -1;
 
-    /* Append: seek to the end.  Otherwise: empty the file. */
-    err = clog_cfg.append ? SetFPos(clog_state.ref_num, fsFromLEOF, 0)
-                          : SetEOF(clog_state.ref_num, 0);
+    /* The volume is for FlushVol.  Append at the end, or empty the file. */
+    err = GetVRefNum(clog_state.ref_num, &clog_state.vref);
+    if (err == noErr)
+        err = clog_cfg.append ? SetFPos(clog_state.ref_num, fsFromLEOF, 0)
+                              : SetEOF(clog_state.ref_num, 0);
     if (err != noErr) {
         FSClose(clog_state.ref_num);
         return -1;
@@ -103,8 +102,13 @@ int clog_init(const char *app_name, ClogLevel level)
 
     if (clog_cfg.append) {
         char mark[64];
-        long count = (long)snprintf(mark, sizeof(mark), CLOG_RUN_MARK "\r",
-                                    clog_state.app_name);
+        char last = '\r';
+        long count = 1;
+        /* a crash or a full disk may have cut the last line */
+        if (SetFPos(clog_state.ref_num, fsFromLEOF, -1) == noErr)
+            FSRead(clog_state.ref_num, &count, &last);
+        count = (long)snprintf(mark, sizeof(mark), CLOG_RUN_MARK "\r",
+                               last == '\r' ? "" : "\r", clog_state.app_name);
         /* a locked file opens, read-only: this is where that shows */
         if (FSWrite(clog_state.ref_num, &count, mark) != noErr) {
             FSClose(clog_state.ref_num);
@@ -125,13 +129,12 @@ void clog_shutdown(void)
         return;
 
     FSClose(clog_state.ref_num);
-    FlushVol(NULL, 0);
+    FlushVol(NULL, clog_state.vref);
     clog_state.ref_num = 0;
     clog_cfg.initialized = 0;
 }
 
-/* Say how many lines were lost.  It uses buf, so call it before the next
-   line is built. */
+/* Say how many lines were lost.  Uses buf: call before building a line. */
 static void report_lost(unsigned long ms)
 {
     long len, count;
@@ -175,9 +178,7 @@ void clog_write(ClogLevel level, const char *fmt, ...)
         return;
     }
 
-    /* Append Classic Mac line ending (\r only, not \r\n) */
-    buf[msg_len] = '\r';
-    msg_len += 1;
+    buf[msg_len++] = '\r';             /* the Mac line ending */
 
     /* Seek to EOF before each write: on PPC, MacTCP async I/O can move the
      * file mark, and data is then silently lost. */
@@ -190,14 +191,14 @@ void clog_write(ClogLevel level, const char *fmt, ...)
             clog_state.torn = 1;
     }
 
-    /* PBFlushFileSync writes the file's buffer; FlushVol the catalogue, and
-     * until then no byte is sure to be written (Inside Macintosh IV). */
+    /* The file's buffer, then the catalogue: until both, no byte is sure to
+     * be on disk (Inside Macintosh IV) */
     if (CLOG_WANTS_FLUSH(level)) {
         ParamBlockRec pb;
         pb.ioParam.ioRefNum = clog_state.ref_num;
         if (PBFlushFileSync(&pb) != noErr)
             failed = 1;
-        if (FlushVol(NULL, 0) != noErr)
+        if (FlushVol(NULL, clog_state.vref) != noErr)
             failed = 1;
     }
 

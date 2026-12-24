@@ -1,6 +1,5 @@
-/* clog_common.h — private, shared by the backends.  It defines public
-   functions: include it from exactly one.  A header, so that builds which
-   compile one backend by name keep working. */
+/* clog_common.h — private.  It defines public functions, so one backend
+   includes it: a header, so that builds which name one backend keep working. */
 
 #ifndef CLOG_COMMON_H
 #define CLOG_COMMON_H
@@ -38,8 +37,8 @@ static volatile int clog_in_write;
     ((level) == CLOG_LVL_ERR  ? "ERR" : (level) == CLOG_LVL_WARN ? "WRN" :  \
      (level) == CLOG_LVL_INFO ? "INF" : (level) == CLOG_LVL_DBG  ? "DBG" : "???")
 
-/* Written to the file by clog_init in append mode, between runs */
-#define CLOG_RUN_MARK "--- new run: %.31s ---"
+/* Appending: between runs, after a line ending if the file needs one */
+#define CLOG_RUN_MARK "%s--- new run: %.31s ---"
 
 /* Written before the next line once writing works again */
 #define CLOG_LOST_LINE "[%8lu][WRN] clog: lines lost: %d"
@@ -83,11 +82,11 @@ void clog_set_network_sink(ClogNetworkSink fn, void *user_data)
     clog_cfg.net_sink_data = user_data;
 }
 
-/* Build "[      ms][LVL] message" in buf (size bytes), cut to fit, and hand it
- * to the network sink (before the file write, so it survives a crash).  The
- * sink may call clog_shutdown: check clog_cfg.initialized afterwards.  Use in
- * clog_write only: it reads the arguments after fmt.  A macro, not a function,
- * so that an unoptimised 68000 build pays for no extra call or stack. */
+/* For clog_write only, as it reads the arguments after fmt.  Build
+ * "[      ms][LVL] message" in buf, cut to fit, and hand it to the sink before
+ * the file write, so it survives a crash.  The sink may call clog_shutdown:
+ * check clog_cfg.initialized afterwards.  A macro, so that an unoptimised
+ * 68000 build pays for no call or stack. */
 #define CLOG_FORMAT_LINE(buf, size, ms, level, fmt, msg_len)                \
     do {                                                                    \
         va_list ap;                                                         \

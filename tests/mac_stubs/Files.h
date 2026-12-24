@@ -17,6 +17,9 @@ typedef struct {
 #define fnfErr   (-43)
 #define ioErr    (-36)
 #define fLckdErr (-45)
+#define eofErr   (-39)
+#define posErr   (-40)
+#define rfNumErr (-51)
 #define fsRdWrPerm 3
 #define fsFromLEOF 2
 
@@ -31,6 +34,8 @@ OSErr HOpenDF(short vref, long dir, const unsigned char *name,
 OSErr HGetFInfo(short vref, long dir, const unsigned char *name,
                 FInfo *info);
 OSErr FSClose(short ref);
+OSErr FSRead(short ref, long *count, void *buf);
+OSErr GetVRefNum(short ref, short *vref);
 OSErr FSWrite(short ref, long *count, const void *buf);
 OSErr SetFPos(short ref, short mode, long off);
 OSErr SetEOF(short ref, long eof);
