@@ -17,7 +17,7 @@ static char g_file[4096];
 static long g_len, g_pos;
 static int g_exists;
 static OSType g_type;
-static int g_writes, g_flushes, g_open;
+static int g_writes, g_flushes, g_open, g_vol_flushes;
 static unsigned char g_name[256];   /* last name created, a Pascal string */
 /* Errors the next calls return (noErr: none) */
 static OSErr g_create_err, g_open_err, g_write_err, g_seek_err, g_eof_err;
@@ -82,7 +82,7 @@ OSErr SetEOF(short ref, long eof)
     return noErr;
 }
 OSErr FlushVol(const unsigned char *n, short v)
-{ (void)n; (void)v; return noErr; }
+{ (void)n; (void)v; g_vol_flushes++; return noErr; }
 OSErr PBFlushFileSync(ParamBlockRec *pb)
 { (void)pb; g_flushes++; return noErr; }
 OSErr FSWrite(short ref, long *count, const void *buf)
@@ -261,17 +261,22 @@ static void test_errors(void)
 static void test_flush_modes(void)
 {
     static const int modes[] = { CLOG_FLUSH_NONE, CLOG_FLUSH_ALL };
-    int i, before;
+    int i, before, vol;
 
     for (i = 0; i < 2; i++) {
         clog_set_flush(modes[i]);
         clog_init("MacTest", CLOG_LVL_DBG);
         before = g_flushes;
+        vol = g_vol_flushes;
         CLOG_ERR("e");
         CLOG_DEBUG("d");
         check(g_flushes - before == i * 2,
               i ? "flush_all flushes every line" : "flush_none never flushes");
+        check(g_vol_flushes - vol == i * 2,
+              i ? "and the volume with each" : "nor the volume");
         clog_shutdown();
+        check(g_vol_flushes - vol == i * 2 + 1,
+              "shutdown flushes the volume");
     }
     clog_set_flush(CLOG_FLUSH_NONE);
 }

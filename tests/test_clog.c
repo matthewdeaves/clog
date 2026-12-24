@@ -441,11 +441,14 @@ static void test_timestamp_after_sleep(void)
 static int sink_called = 0;
 static char sink_buf[512];
 static int sink_len = 0;
+static int sink_exact = 0;  /* len was the string's length, with no ending */
 
 static void test_sink(const char *msg, int len, void *user_data)
 {
     (void)user_data;
     sink_called = 1;
+    sink_exact = len == (int)strlen(msg) && len > 0 &&
+                 msg[len - 1] != '\n' && msg[len - 1] != '\r';
     if (len > (int)sizeof(sink_buf) - 1)
         len = (int)sizeof(sink_buf) - 1;
     memcpy(sink_buf, msg, (size_t)len);
@@ -463,12 +466,16 @@ static void test_network_sink(void)
     clog_set_network_sink(test_sink, NULL);
     clog_init("TestApp", CLOG_LVL_INFO);
 
+    clock_back = 100;           /* a timestamp of 0, so the line is known */
     CLOG_ERR("sink test %d", 7);
+    clock_back = 0;
 
     check(sink_called == 1, "network sink was called");
     check(sink_len > 0, "network sink received non-empty message");
     check(strstr(sink_buf, "sink test 7") != NULL,
           "network sink received formatted message");
+    check(sink_exact && sink_len == (int)strlen("[       0][ERR] sink test 7"),
+          "sink length is exact, with no line ending");
 
     clog_shutdown();
     clog_set_network_sink(NULL, NULL);
@@ -625,6 +632,26 @@ static void test_lost_lines(void)
     remove("test_lost.log");
 }
 
+static void test_long_line(void)
+{
+    char big[600], buf[2048];
+    int len;
+
+    memset(big, 'x', sizeof(big) - 1);
+    big[sizeof(big) - 1] = '\0';
+    clog_set_file("test_long.log");
+    clog_init("TestApp", CLOG_LVL_INFO);
+    clock_back = 100;
+    CLOG_ERR("%s", big);
+    clock_back = 0;
+    clog_shutdown();
+
+    len = read_file("test_long.log", buf, (int)sizeof(buf));
+    check(len == 256 && buf[254] == 'x' && buf[255] == '\n',
+          "a long line is cut at 255 characters");
+    remove("test_long.log");
+}
+
 int main(void)
 {
     test_init_success();
@@ -651,6 +678,7 @@ int main(void)
     test_reinit_and_null();
     test_unwritable();
     test_lost_lines();
+    test_long_line();
 
     return failures > 0 ? 1 : 0;
 }
