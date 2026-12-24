@@ -43,6 +43,8 @@ int clog_init(const char *app_name, ClogLevel level)
                               clog_cfg.append ? "a" : "w");
         if (clog_state.fp == NULL)
             return -1;
+        if (clog_cfg.append)
+            fprintf(clog_state.fp, CLOG_RUN_MARK "\n", app_name);
     } else {
         clog_state.fp = stderr;
     }
@@ -66,19 +68,14 @@ void clog_shutdown(void)
 void clog_write(ClogLevel level, const char *fmt, ...)
 {
     static char buf[CLOG_BUF_SIZE];
-    static volatile int in_write = 0; /* reentrancy guard, not thread-safe */
     struct timeval now;
     unsigned long ms;
     int msg_len;
 
-    if (in_write)
-        return;
-    if (!clog_cfg.initialized)
-        return;
-    if (level > clog_cfg.min_level)
+    if (CLOG_SKIP(level))
         return;
 
-    in_write = 1;
+    clog_in_write = 1;
 
     gettimeofday(&now, NULL);
     {
@@ -90,11 +87,14 @@ void clog_write(ClogLevel level, const char *fmt, ...)
         }
         ms = (unsigned long)sec_delta * 1000
            + (unsigned long)usec_delta / 1000;
+        if (sec_delta < 0)          /* the clock was set back */
+            ms = 0;
     }
 
     CLOG_FORMAT_LINE(buf, CLOG_BUF_SIZE, ms, level, fmt, msg_len);
-    if (msg_len < 0) {
-        in_write = 0;
+    /* the sink may have shut the log down */
+    if (!clog_cfg.initialized) {
+        clog_in_write = 0;
         return;
     }
 
@@ -104,14 +104,12 @@ void clog_write(ClogLevel level, const char *fmt, ...)
      * buffers to disk.  Both are skipped in FLUSH_NONE mode for maximum
      * throughput — stderr is unbuffered by default so it still appears
      * promptly.  FLUSH_ERRORS only flushes for ERR/WARN. */
-    if (clog_cfg.flush_mode == CLOG_FLUSH_ALL ||
-        (clog_cfg.flush_mode == CLOG_FLUSH_ERRORS &&
-         level <= CLOG_LVL_WARN)) {
+    if (CLOG_WANTS_FLUSH(level)) {
         fflush(clog_state.fp);
         if (clog_state.fp != stderr) {
             fsync(fileno(clog_state.fp));
         }
     }
 
-    in_write = 0;
+    clog_in_write = 0;
 }

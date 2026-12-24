@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
-    project(clog C)
+    project(clog VERSION 1.5.1 LANGUAGES C)
 endif()
 
 # C89 strict mode
@@ -42,11 +42,28 @@ option(CLOG_BUILD_TESTS "Build clog test applications" ON)
 if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
    AND NOT CMAKE_SYSTEM_NAME MATCHES "Retro68|RetroPPC|RetroCarbon")
     enable_testing()
+    # The POSIX backend over a clock the test can set back and an fsync it
+    # can count
+    add_library(clog_faked STATIC src/clog_posix.c)
+    target_include_directories(clog_faked PUBLIC include)
+    target_compile_definitions(clog_faked PRIVATE
+                               gettimeofday=fake_gettimeofday fsync=fake_fsync)
     add_executable(test_clog tests/test_clog.c)
-    target_link_libraries(test_clog clog)
+    target_link_libraries(test_clog clog_faked)
     add_test(NAME test_clog COMMAND test_clog)
 
-    # The Mac backend against a fake File Manager
+    # CLOG_STRIP and every CLOG_MIN_LEVEL: what the macros keep
+    foreach(def CLOG_STRIP CLOG_MIN_LEVEL=0 CLOG_MIN_LEVEL=1
+                CLOG_MIN_LEVEL=2 CLOG_MIN_LEVEL=3)
+        string(REPLACE "=" "_" name "test_${def}")
+        add_executable(${name} tests/test_strip.c)
+        target_compile_definitions(${name} PRIVATE ${def})
+        target_link_libraries(${name} clog)
+        add_test(NAME ${name} COMMAND ${name})
+    endforeach()
+
+    # The Mac backend against a fake File Manager.  -Wno-multichar: Mac file
+    # types such as 'TEXT' are multi-character constants, which GCC warns of
     add_executable(test_clog_mac tests/test_clog_mac.c src/clog_mac.c)
     target_include_directories(test_clog_mac PRIVATE include tests/mac_stubs)
     target_compile_options(test_clog_mac PRIVATE -Wno-multichar)

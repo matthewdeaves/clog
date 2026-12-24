@@ -15,6 +15,7 @@ typedef struct {
 #define noErr    0
 #define dupFNErr (-48)
 #define fnfErr   (-43)
+#define ioErr    (-36)
 #define fsRdWrPerm 3
 #define fsFromLEOF 2
 

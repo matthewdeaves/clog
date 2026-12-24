@@ -68,6 +68,7 @@ int clog_init(const char *app_name, ClogLevel level)
 {
     const char *fname;
     Str255 pname;
+    OSErr err;
     int len;
 
     if (app_name == NULL)
@@ -93,12 +94,19 @@ int clog_init(const char *app_name, ClogLevel level)
     if (open_log(pname) != noErr)
         return -1;
 
+    /* Append: seek to the end.  Otherwise: empty the file. */
+    err = clog_cfg.append ? SetFPos(clog_state.ref_num, fsFromLEOF, 0)
+                          : SetEOF(clog_state.ref_num, 0);
+    if (err != noErr) {
+        FSClose(clog_state.ref_num);
+        return -1;
+    }
+
     if (clog_cfg.append) {
-        /* Seek to end to preserve existing content */
-        SetFPos(clog_state.ref_num, fsFromLEOF, 0);
-    } else {
-        /* Truncate to zero for fresh log */
-        SetEOF(clog_state.ref_num, 0);
+        char mark[64];
+        long count = (long)snprintf(mark, sizeof(mark), CLOG_RUN_MARK "\r",
+                                    clog_state.app_name);
+        FSWrite(clog_state.ref_num, &count, mark);
     }
 
     clog_state.start_ticks = TickCount();
@@ -120,20 +128,15 @@ void clog_shutdown(void)
 void clog_write(ClogLevel level, const char *fmt, ...)
 {
     static char buf[CLOG_BUF_SIZE];
-    static volatile int in_write = 0; /* reentrancy guard, not thread-safe */
     unsigned long ticks;
     unsigned long ms;
     int msg_len;
     long count;
 
-    if (in_write)
-        return;
-    if (!clog_cfg.initialized)
-        return;
-    if (level > clog_cfg.min_level)
+    if (CLOG_SKIP(level))
         return;
 
-    in_write = 1;
+    clog_in_write = 1;
 
     /* TickCount is 1/60th second; ms = ticks * 50 / 3, split so that the
        multiplication cannot overflow */
@@ -141,8 +144,9 @@ void clog_write(ClogLevel level, const char *fmt, ...)
     ms = ticks / 3UL * 50UL + ticks % 3UL * 50UL / 3UL;
 
     CLOG_FORMAT_LINE(buf, CLOG_BUF_SIZE, ms, level, fmt, msg_len);
-    if (msg_len < 0) {
-        in_write = 0;
+    /* the sink may have shut the log down */
+    if (!clog_cfg.initialized) {
+        clog_in_write = 0;
         return;
     }
 
@@ -161,14 +165,12 @@ void clog_write(ClogLevel level, const char *fmt, ...)
      * buffer to the volume; FlushVol then updates volume catalog metadata.
      * Inside Macintosh IV: "There's no guarantee that any bytes have been
      * written until FlushVol is called." */
-    if (clog_cfg.flush_mode == CLOG_FLUSH_ALL ||
-        (clog_cfg.flush_mode == CLOG_FLUSH_ERRORS &&
-         level <= CLOG_LVL_WARN)) {
+    if (CLOG_WANTS_FLUSH(level)) {
         ParamBlockRec pb;
         pb.ioParam.ioRefNum = clog_state.ref_num;
         PBFlushFileSync(&pb);
         FlushVol(NULL, 0);
     }
 
-    in_write = 0;
+    clog_in_write = 0;
 }

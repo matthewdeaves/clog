@@ -23,6 +23,21 @@ static struct {
     void             *net_sink_data;
 } clog_cfg;
 
+/* Set while a line is being handled, so that a sink cannot recurse */
+static volatile int clog_in_write;
+
+/* The tests each backend makes around a line.  Macros, like the one below,
+   so that the 68000 pays for no extra call. */
+#define CLOG_SKIP(level)                                                    \
+    (clog_in_write || !clog_cfg.initialized || (level) > clog_cfg.min_level)
+
+#define CLOG_WANTS_FLUSH(level)                                             \
+    (clog_cfg.flush_mode == CLOG_FLUSH_ALL ||                               \
+     (clog_cfg.flush_mode == CLOG_FLUSH_ERRORS && (level) <= CLOG_LVL_WARN))
+
+/* Written to the file by clog_init in append mode, between runs */
+#define CLOG_RUN_MARK "--- new run: %.31s ---"
+
 int clog_set_append(int enable)
 {
     if (clog_cfg.initialized)
@@ -69,23 +84,20 @@ const char *clog_level_name(ClogLevel level)
     }
 }
 
-/* Build "[ms][LVL] message" in buf (size bytes), cut to fit, and hand it to
- * the network sink (before the file write, so it survives a crash).  Sets
- * msg_len, or -1 if not even the prefix fits.  Use in clog_write only: it
- * reads the arguments after fmt.  A macro, not a function, so that an
- * unoptimised 68000 build pays for no extra call or stack. */
+/* Build "[      ms][LVL] message" in buf (size bytes), cut to fit, and hand it
+ * to the network sink (before the file write, so it survives a crash).  The
+ * sink may call clog_shutdown: check clog_cfg.initialized afterwards.  Use in
+ * clog_write only: it reads the arguments after fmt.  A macro, not a function,
+ * so that an unoptimised 68000 build pays for no extra call or stack. */
 #define CLOG_FORMAT_LINE(buf, size, ms, level, fmt, msg_len)                \
     do {                                                                    \
         va_list ap;                                                         \
         int body_len;                                                       \
         int avail;                                                          \
                                                                             \
-        msg_len = snprintf(buf, size, "[%lu][%s] ", ms,                     \
+        /* at most 28 characters, so it always fits */                      \
+        msg_len = snprintf(buf, size, "[%8lu][%s] ", ms,                    \
                            clog_level_name(level));                         \
-        if (msg_len < 0 || msg_len >= (size)) {                             \
-            msg_len = -1;                                                   \
-            break;                                                          \
-        }                                                                   \
         avail = (size) - msg_len;                                           \
         va_start(ap, fmt);                                                  \
         body_len = vsnprintf(buf + msg_len, (size_t)avail, fmt, ap);        \

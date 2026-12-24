@@ -1,6 +1,6 @@
 /*
  * test_clog_mac.c -- the Mac backend on the build host, over a fake File
- * Manager that counts the disk work each call costs.
+ * Manager that counts the disk work each call costs and can fail any call.
  */
 
 #include "clog.h"
@@ -17,7 +17,9 @@ static char g_file[4096];
 static long g_len, g_pos;
 static int g_exists;
 static OSType g_type;
-static int g_writes, g_flushes;
+static int g_writes, g_flushes, g_open;
+/* Errors the next calls return (noErr: none) */
+static OSErr g_create_err, g_open_err, g_write_err, g_seek_err, g_eof_err;
 static int failures;
 static unsigned long g_ticks = 60;
 
@@ -25,6 +27,7 @@ unsigned long TickCount(void) { return g_ticks; }
 OSErr Create(const unsigned char *n, short v, long c, long t)
 {
     (void)n; (void)v; (void)c;
+    if (g_create_err) return g_create_err;
     if (g_exists) return dupFNErr;
     g_exists = 1;
     g_type = (OSType)t;
@@ -34,9 +37,11 @@ OSErr Create(const unsigned char *n, short v, long c, long t)
 OSErr FSOpen(const unsigned char *n, short v, short *ref)
 {
     (void)n; (void)v;
+    if (g_open_err) return g_open_err;
     if (!g_exists) return fnfErr;
     *ref = 1;
     g_pos = 0;
+    g_open++;
     return noErr;
 }
 OSErr GetFInfo(const unsigned char *n, short v, FInfo *info)
@@ -52,16 +57,18 @@ OSErr HOpenDF(short v, long d, const unsigned char *n, char p, short *ref)
 { (void)d; (void)p; return FSOpen(n, v, ref); }
 OSErr HGetFInfo(short v, long d, const unsigned char *n, FInfo *info)
 { (void)d; return GetFInfo(n, v, info); }
-OSErr FSClose(short ref) { (void)ref; return noErr; }
+OSErr FSClose(short ref) { (void)ref; g_open--; return noErr; }
 OSErr SetFPos(short ref, short mode, long off)
 {
     (void)ref;
+    if (g_seek_err) return g_seek_err;
     g_pos = (mode == fsFromLEOF) ? g_len + off : off;
     return noErr;
 }
 OSErr SetEOF(short ref, long eof)
 {
     (void)ref;
+    if (g_eof_err) return g_eof_err;
     g_len = eof;
     if (g_pos > g_len) g_pos = g_len;
     return noErr;
@@ -74,6 +81,7 @@ OSErr FSWrite(short ref, long *count, const void *buf)
 {
     (void)ref;
     g_writes++;
+    if (g_write_err) { *count = 0; return g_write_err; }
     if (g_pos + *count < (long)sizeof(g_file)) {
         memcpy(g_file + g_pos, buf, (size_t)*count);
         g_pos += *count;
@@ -133,7 +141,8 @@ static void test_append(void)
     check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init in append mode");
     CLOG_ERR("new");
     clog_shutdown();
-    check(file_is("old log\r[0][ERR] new\r"), "append keeps the old log");
+    check(file_is("old log\r--- new run: MacTest ---\r[       0][ERR] new\r"),
+          "append keeps the old log and marks the new run");
     clog_set_append(0);
 }
 
@@ -148,9 +157,91 @@ static void test_long_uptime(void)
     g_ticks += 3 * k + 2;
     CLOG_ERR("late");
     g_file[g_len] = '\0';
-    sprintf(want, "[%lu][ERR] late\r", 50 * k + 33);
+    sprintf(want, "[%8lu][ERR] late\r", 50 * k + 33);
     check(strcmp(g_file, want) == 0, "timestamp past the overflow point");
     clog_shutdown();
+}
+
+/* clog_init must say no, and leave nothing open or written */
+static void refused(const char *name)
+{
+    int writes = g_writes;
+
+    check(clog_init("MacTest", CLOG_LVL_WARN) == -1, name);
+    CLOG_ERR("lost");
+    check(g_open == 0 && g_writes == writes,
+          "nothing left open or written");
+    clog_shutdown();
+}
+
+static void test_errors(void)
+{
+    g_exists = 0;
+    g_create_err = ioErr;
+    refused("init fails when the file cannot be created");
+    g_create_err = noErr;
+
+    existing_file('TEXT', "old log\r");
+    g_open_err = ioErr;
+    refused("init fails when the file cannot be opened");
+    g_open_err = noErr;
+
+    g_eof_err = ioErr;
+    refused("init fails when the file cannot be emptied");
+    g_eof_err = noErr;
+
+    clog_set_append(1);
+    g_seek_err = ioErr;
+    refused("init fails when append cannot seek to the end");
+    g_seek_err = noErr;
+    clog_set_append(0);
+
+    /* A full disk loses the line, but not the log */
+    check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init for write errors");
+    g_write_err = ioErr;
+    CLOG_ERR("lost");
+    g_write_err = noErr;
+    CLOG_ERR("kept");
+    check(file_is("[       0][ERR] kept\r"), "writing resumes after an error");
+    clog_shutdown();
+    check(g_open == 0, "file closed");
+}
+
+static void test_flush_modes(void)
+{
+    static const int modes[] = { CLOG_FLUSH_NONE, CLOG_FLUSH_ALL };
+    int i, before;
+
+    for (i = 0; i < 2; i++) {
+        clog_set_flush(modes[i]);
+        clog_init("MacTest", CLOG_LVL_DBG);
+        before = g_flushes;
+        CLOG_ERR("e");
+        CLOG_DEBUG("d");
+        check(g_flushes - before == i * 2,
+              i ? "flush_all flushes every line" : "flush_none never flushes");
+        clog_shutdown();
+    }
+    clog_set_flush(CLOG_FLUSH_NONE);
+}
+
+static void shutdown_sink(const char *msg, int len, void *user_data)
+{
+    (void)msg; (void)len; (void)user_data;
+    clog_shutdown();
+}
+
+static void test_sink_shutdown(void)
+{
+    int writes;
+
+    clog_init("MacTest", CLOG_LVL_WARN);
+    writes = g_writes;
+    clog_set_network_sink(shutdown_sink, NULL);
+    CLOG_ERR("gone");
+    check(g_writes == writes && g_open == 0,
+          "no write to a file the sink closed");
+    clog_set_network_sink(NULL, NULL);
 }
 
 int main(void)
@@ -169,7 +260,7 @@ int main(void)
     CLOG_ERR("broken %d", 4);
     check(g_writes == 2 && g_flushes == 2, "warnings and errors are flushed");
     g_file[g_len] = '\0';
-    check(strstr(g_file, "[0][WRN] careful 3\r") != NULL, "line format");
+    check(strstr(g_file, "[       0][WRN] careful 3\r") != NULL, "line format");
 
     memset(big, 'x', sizeof(big) - 1);
     big[sizeof(big) - 1] = '\0';
@@ -182,5 +273,8 @@ int main(void)
     test_existing_files();
     test_append();
     test_long_uptime();
+    test_errors();
+    test_flush_modes();
+    test_sink_shutdown();
     return failures ? 1 : 0;
 }

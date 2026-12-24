@@ -10,8 +10,31 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/time.h>
 
 static int failures = 0;
+
+/* The library under test calls these (see CMakeLists.txt) */
+static long clock_back = 0;   /* seconds the clock has been set back */
+static int fsyncs = 0;
+
+int fake_gettimeofday(struct timeval *tv, void *tz);
+int fake_fsync(int fd);
+
+int fake_gettimeofday(struct timeval *tv, void *tz)
+{
+    int rc = gettimeofday(tv, NULL);
+    (void)tz;
+    tv->tv_sec -= clock_back;
+    return rc;
+}
+
+int fake_fsync(int fd)
+{
+    (void)fd;
+    fsyncs++;
+    return 0;
+}
 
 static void check(int condition, const char *name)
 {
@@ -196,15 +219,18 @@ static void test_set_file_after_init(void)
 
 static void test_set_file_null_revert(void)
 {
-    /* Set a custom file, then revert to NULL */
+    FILE *f;
+
+    remove("temp.log");
     clog_set_file("temp.log");
     clog_set_file(NULL);
-
-    /* Init should use stderr (default) — we just verify no crash */
     clog_init("TestApp", CLOG_LVL_INFO);
     CLOG_INFO("to stderr");
     clog_shutdown();
-    check(1, "set_file(NULL) reverts to default without crash");
+
+    f = fopen("temp.log", "r");
+    check(f == NULL, "set_file(NULL) reverts to stderr");
+    if (f != NULL) fclose(f);
     remove("temp.log");
 }
 
@@ -234,6 +260,8 @@ static void test_set_append(void)
           "append mode preserves existing content");
     check(strstr(buf, "appended line") != NULL,
           "append mode adds new content");
+    check(strstr(buf, "existing content\n--- new run: TestApp ---\n[") != NULL,
+          "append mode marks the new run");
 
     /* Reset append flag for other tests */
     clog_set_append(0);
@@ -252,50 +280,124 @@ static void test_set_append_after_init(void)
     remove("append_init.log");
 }
 
-static void test_set_flush_modes(void)
+/* Is text in the file while the log is still open? */
+static int on_disk(const char *text)
 {
     char buf[2048];
-    int len;
-    int rc;
+    return read_file("test_flush.log", buf, (int)sizeof(buf)) >= 0 &&
+           strstr(buf, text) != NULL;
+}
 
-    /* CLOG_FLUSH_ALL */
+static void flush_init(int mode)
+{
     clog_set_file("test_flush.log");
-    clog_set_flush(CLOG_FLUSH_ALL);
+    clog_set_flush(mode);
     clog_init("TestApp", CLOG_LVL_INFO);
-    CLOG_ERR("flush err");
-    CLOG_INFO("flush info");
+    fsyncs = 0;
+}
+
+static void test_set_flush_modes(void)
+{
+    flush_init(CLOG_FLUSH_NONE);
+    CLOG_ERR("held");
+    check(!on_disk("held") && fsyncs == 0, "flush_none does not flush");
+    check(clog_set_flush(CLOG_FLUSH_ALL) == -1,
+          "set_flush after init returns -1");
     clog_shutdown();
 
-    len = read_file("test_flush.log", buf, (int)sizeof(buf));
-    check(len > 0, "flush_all output not empty");
-    check(strstr(buf, "flush err") != NULL, "flush_all ERR present");
-    check(strstr(buf, "flush info") != NULL, "flush_all INFO present");
-    remove("test_flush.log");
-
-    /* CLOG_FLUSH_ERRORS */
-    clog_set_file("test_flush2.log");
-    clog_set_flush(CLOG_FLUSH_ERRORS);
-    clog_init("TestApp", CLOG_LVL_INFO);
-    CLOG_ERR("ferr");
-    CLOG_WARN("fwrn");
+    flush_init(CLOG_FLUSH_ALL);
     CLOG_INFO("finf");
+    check(on_disk("finf") && fsyncs == 1, "flush_all flushes INFO");
     clog_shutdown();
 
-    len = read_file("test_flush2.log", buf, (int)sizeof(buf));
-    check(len > 0, "flush_errors output not empty");
-    check(strstr(buf, "ferr") != NULL, "flush_errors ERR present");
-    check(strstr(buf, "fwrn") != NULL, "flush_errors WRN present");
-    check(strstr(buf, "finf") != NULL, "flush_errors INFO present");
-    remove("test_flush2.log");
+    flush_init(CLOG_FLUSH_ERRORS);
+    CLOG_INFO("finf");
+    check(!on_disk("finf") && fsyncs == 0, "flush_errors holds INFO");
+    CLOG_WARN("fwrn");
+    check(on_disk("fwrn") && fsyncs == 1, "flush_errors flushes WRN");
+    CLOG_ERR("ferr");
+    check(on_disk("ferr") && fsyncs == 2, "flush_errors flushes ERR");
+    clog_shutdown();
 
-    /* set_flush after init returns -1 */
-    clog_set_file("test_flush3.log");
     clog_set_flush(CLOG_FLUSH_NONE);
+    remove("test_flush.log");
+}
+
+static void test_clock_set_back(void)
+{
+    char buf[2048];
+
+    clog_set_file("test_clock.log");
     clog_init("TestApp", CLOG_LVL_INFO);
-    rc = clog_set_flush(CLOG_FLUSH_ALL);
-    check(rc == -1, "set_flush after init returns -1");
+    clock_back = 100;
+    CLOG_INFO("earlier");
+    clock_back = 0;
     clog_shutdown();
-    remove("test_flush3.log");
+
+    read_file("test_clock.log", buf, (int)sizeof(buf));
+    check(strcmp(buf, "[       0][INF] earlier\n") == 0,
+          "clock set back gives 0, in a padded column");
+    remove("test_clock.log");
+}
+
+/* What the sink does while clog_write is calling it */
+#define SINK_LOGS     1
+#define SINK_SHUTDOWN 2
+#define SINK_REINIT   3
+static int sink_action = 0;
+static int sink_calls = 0;
+static void *sink_data = NULL;
+
+static void acting_sink(const char *msg, int len, void *user_data)
+{
+    (void)msg;
+    (void)len;
+    sink_data = user_data;
+    if (++sink_calls > 3)          /* stop a runaway recursion */
+        return;
+    if (sink_action == SINK_LOGS)
+        CLOG_ERR("from the sink");
+    else if (sink_action == SINK_SHUTDOWN)
+        clog_shutdown();
+    else
+        clog_init("TestApp", CLOG_LVL_INFO);
+}
+
+static void sink_case(int action, char *buf, int size)
+{
+    static int token;
+
+    sink_action = action;
+    sink_calls = 0;
+    sink_data = NULL;
+    clog_set_file("test_reent.log");
+    clog_set_network_sink(acting_sink, &token);
+    clog_init("TestApp", CLOG_LVL_INFO);
+    CLOG_ERR("outer");
+    check(sink_data == &token, "sink gets its user_data");
+    check(sink_calls == 1, "sink is called once");
+    CLOG_ERR("next");
+    clog_shutdown();
+    clog_set_network_sink(NULL, NULL);
+    read_file("test_reent.log", buf, size);
+    remove("test_reent.log");
+}
+
+static void test_sink_reentry(void)
+{
+    char buf[2048];
+
+    sink_case(SINK_LOGS, buf, (int)sizeof(buf));
+    check(strstr(buf, "from the sink") == NULL && strstr(buf, "next") != NULL,
+          "log call inside the sink is dropped, later ones are not");
+
+    sink_case(SINK_SHUTDOWN, buf, (int)sizeof(buf));
+    check(buf[0] == '\0', "shutdown inside the sink drops the line safely");
+
+    /* sink_case's second line re-inits once more, so only it is left */
+    sink_case(SINK_REINIT, buf, (int)sizeof(buf));
+    check(strstr(buf, "][ERR] next\n") != NULL,
+          "init inside the sink leaves a working log");
 }
 
 static void test_timestamp_after_sleep(void)
@@ -445,6 +547,8 @@ int main(void)
     test_set_append_after_init();
     test_set_flush_modes();
     test_timestamp_after_sleep();
+    test_clock_set_back();
+    test_sink_reentry();
     test_network_sink();
     test_runtime_level_change();
     test_double_init();
