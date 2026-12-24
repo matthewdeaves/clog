@@ -1,5 +1,6 @@
 # A consumer of clog, built by ctest: a C project with -DCLOG_MIN_LEVEL=2, one
-# that sets the same here (CONSUMER_SETS), and a C++-only one
+# that sets the same here (CONSUMER_SETS), a C++-only one and one that sets
+# nothing
 cmake_minimum_required(VERSION 3.10)
 set(CONSUMER_LANGUAGE C CACHE STRING "C or CXX")
 project(consumer ${CONSUMER_LANGUAGE})
@@ -12,6 +13,17 @@ if(CONSUMER_SETS)
     set(CLOG_BUILD_TESTS OFF)
 endif()
 add_subdirectory(../.. clog)
+
+# clog gives this project its library and no name of its own without CLOG_
+get_cmake_property(cached CACHE_VARIABLES)
+list(FILTER cached EXCLUDE REGEX "^(_?CMAKE_|CLOG_|CONSUMER_|consumer_)")
+if(cached)
+    message(FATAL_ERROR "clog puts into the cache of a project: ${cached}")
+endif()
+get_directory_property(targets DIRECTORY ../.. BUILDSYSTEM_TARGETS)
+if(NOT targets STREQUAL "clog")
+    message(FATAL_ERROR "clog gives a project the targets: ${targets}")
+endif()
 if(CONSUMER_SETS)
     get_target_property(level clog INTERFACE_COMPILE_DEFINITIONS)
     if(NOT level STREQUAL "CLOG_MIN_LEVEL=2" OR TARGET test_clog)

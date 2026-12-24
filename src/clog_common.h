@@ -82,6 +82,8 @@ void clog_set_network_sink(ClogNetworkSink fn, void *user_data)
     clog_cfg.net_sink_data = user_data;
 }
 
+static const char tags[CLOG_LVL_DEBUG + 1][8] =
+    { "][???] ", "][ERR] ", "][WRN] ", "][INF] ", "][DBG] " };
 /* "stamp[%8lu][TAG] " by hand (snprintf cost a 68000 more than the line), tag
    being "][TAG] ".  No NUL: returns how many. */
 static int clog_prefix(char *to, unsigned long ms, const char *tag)
@@ -117,7 +119,7 @@ static void clog_report_lost(unsigned long ms)
 
     if (clog_cfg.torn)                  /* end the line that was cut */
         line[len++] = CLOG_EOL[0];
-    len += clog_prefix(line + len, ms, "][WRN] ");
+    len += clog_prefix(line + len, ms, tags[CLOG_LVL_WARN]);
     len += snprintf(line + len, sizeof(line) - (size_t)len,  /* mull-ignore: cxx_sub_to_add, fits */
                     "clog: lines lost: %d" CLOG_EOL, clog_cfg.lost);
     if (clog_port_put(line, len, clog_cfg.flush_mode ? CLOG_PUT_DISK
@@ -173,8 +175,6 @@ static int clog_body(char *to, int room, const char *fmt, va_list ap)
 
 void clog_write(ClogLevel level, const char *fmt, ...)
 {
-    static const char tags[CLOG_LVL_DEBUG + 1][8] =
-        { "][???] ", "][ERR] ", "][WRN] ", "][INF] ", "][DBG] " };
     static int in_write;        /* so that a sink cannot recurse */
     static char buf[CLOG_BUF_SIZE];
     unsigned long ms;

@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   build-posix:
     strategy:
@@ -26,11 +29,9 @@ jobs:
         run: cd build && ctest --output-on-failure
 
   # GCC from before 4.6, which the pragmas in clog.h treat differently.  The
-  # packages come unsigned from Debian's archive, so the job holds no token.
+  # packages come unsigned from Debian's archive: the token only reads.
   old-gcc:
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
     strategy:
       matrix:
         include:
