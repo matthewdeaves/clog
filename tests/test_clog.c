@@ -372,18 +372,29 @@ static void test_set_flush_modes(void)
 
 static void test_clock_set_back(void)
 {
+    unsigned long before = 0, back = 0, later = 0;
     char buf[2048];
 
+    clock_back = 0;
     clog_set_file("test_clock.log");
     clog_init("TestApp", CLOG_LVL_INFO);
+    clock_back = -5;
+    CLOG_INFO("a");
     clock_back = 100;
-    CLOG_INFO("earlier");
+    CLOG_INFO("b");
+    clock_back = 98;
+    CLOG_INFO("c");
     clock_back = 0;
     clog_shutdown();
 
     read_file("test_clock.log", buf, (int)sizeof(buf));
-    check(strcmp(buf, "[       0][INF] earlier\n") == 0,
-          "clock set back gives 0, in a padded column");
+    check(sscanf(buf, "[%lu][INF] a\n[%lu][INF] b\n[%lu][INF] c",
+                 &before, &back, &later) == 3, "three lines, set back or not");
+    /* below a second of real time passes between two lines here */
+    check(before >= 5000 && before < 6000, "the clock's time counts");
+    check(back == before, "a clock set back does not turn the time back");
+    check(later >= back + 2000 && later < back + 3000,
+          "and the time goes on from there");
     remove("test_clock.log");
 }
 

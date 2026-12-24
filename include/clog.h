@@ -26,7 +26,8 @@ typedef enum {
  * Replaces the last log; clog_set_append(1) keeps it and adds a run mark.
  * Classic Mac: default "<app_name> Log"; a file not TEXT is refused. */
 int         clog_init(const char *app_name, ClogLevel level);
-/* Closes the file (call before you quit); stderr tells of lines still lost */
+/* Closes the file: call before you quit.  On POSIX, stderr says if its end may
+ * be missing; a Classic Mac cannot. */
 void        clog_shutdown(void);
 
 /* Call before clog_init: afterwards they return -1, as does clog_set_flush for

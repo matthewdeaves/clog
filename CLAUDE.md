@@ -72,6 +72,7 @@ but a program of the owner's that is not on this machine calls it.
   what it did (prefix by hand, text before the first `%` not formatted); an appended run
   on a POSIX log that cannot be read starts on a line of its own, and on a Mac
   `clog_init` fails if the run's mark is cut short.
+  On POSIX, a clock set back no longer holds the time at 0.
 - v1.6.1: a run appended after a cut line starts on a line of its own; smaller on a Mac;
   no library in the release any more, only the sources
 - v1.6.0: default Mac log name `<app_name> Log`;
