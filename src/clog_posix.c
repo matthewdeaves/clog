@@ -17,7 +17,6 @@
 static struct {
     struct timeval     start_time;
     FILE              *fp;
-    int                torn;            /* a lost line may be partly written */
 } clog_state;
 
 /* "\n" if a crash or a full disk cut the file's last line.  Only a file with
@@ -45,7 +44,6 @@ int clog_init(const char *app_name, ClogLevel level)
         return -1;
 
     clog_cfg.min_level = level;
-
     gettimeofday(&clog_state.start_time, NULL);
 
     if (clog_cfg.custom_file != NULL) {
@@ -65,20 +63,9 @@ int clog_init(const char *app_name, ClogLevel level)
         clog_state.fp = stderr;
     }
 
-    clog_cfg.lost = 0;
-    clog_state.torn = 0;
+    clog_cfg.lost = clog_cfg.torn = 0;
     clog_cfg.initialized = 1;
     return 0;
-}
-
-void clog_shutdown(void)
-{
-    if (!clog_cfg.initialized)
-        return;
-
-    if (clog_state.fp != stderr)
-        fclose(clog_state.fp);
-    clog_cfg.initialized = 0;
 }
 
 /* Say how many lines were lost.  After a failed write it starts a new line:
@@ -86,40 +73,62 @@ void clog_shutdown(void)
 static void report_lost(unsigned long ms)
 {
     if (fprintf(clog_state.fp, "%s" CLOG_LOST_LINE "\n",
-                clog_state.torn ? "\n" : "", ms, clog_cfg.lost) >= 0 &&
+                clog_cfg.torn ? "\n" : "", ms, clog_cfg.lost) >= 0 &&
         fflush(clog_state.fp) == 0) {
-        clog_cfg.lost = 0;
-        clog_state.torn = 0;
+        clog_cfg.lost = clog_cfg.torn = 0;
     } else {
-        clog_state.torn = 1;
+        clog_cfg.torn = 1;
     }
+}
+
+/* Milliseconds since clog_init; 0 if the clock was set back */
+static unsigned long elapsed_ms(void)
+{
+    struct timeval now;
+    long sec, usec;
+
+    gettimeofday(&now, NULL);
+    sec = now.tv_sec - clog_state.start_time.tv_sec;
+    usec = now.tv_usec - clog_state.start_time.tv_usec;
+    if (usec < 0) {
+        sec -= 1;
+        usec += 1000000;
+    }
+    return sec < 0 ? 0 :
+        (unsigned long)sec * 1000 + (unsigned long)usec / 1000;
+}
+
+void clog_shutdown(void)
+{
+    if (!clog_cfg.initialized)
+        return;
+
+    /* a full disk may show only as stdio's buffer is written */
+    if (fflush(clog_state.fp) != 0) {
+        clog_cfg.lost++;
+        clog_cfg.torn = 1;
+    }
+    if (clog_cfg.lost)
+        report_lost(elapsed_ms());
+    /* nothing to return an error with: say it where it can still be seen */
+    if (clog_state.fp != stderr &&
+        (fclose(clog_state.fp) != 0 || clog_cfg.lost))
+        fputs("clog: the end of the log may be missing\n", stderr);
+    clog_cfg.initialized = 0;
 }
 
 void clog_write(ClogLevel level, const char *fmt, ...)
 {
     static char buf[CLOG_BUF_SIZE];
-    struct timeval now;
-    long sec_delta, usec_delta;
     unsigned long ms;
-    int msg_len;
-    int failed;
+    int msg_len, failed = 0;
 
     if (CLOG_SKIP(level))
         return;
 
     clog_in_write = 1;
 
-    gettimeofday(&now, NULL);
-    sec_delta = now.tv_sec - clog_state.start_time.tv_sec;
-    usec_delta = now.tv_usec - clog_state.start_time.tv_usec;
-    if (usec_delta < 0) {
-        sec_delta -= 1;
-        usec_delta += 1000000;
-    }
-    ms = (unsigned long)sec_delta * 1000 + (unsigned long)usec_delta / 1000;
-    if (sec_delta < 0)          /* the clock was set back */
-        ms = 0;
-
+    ms = elapsed_ms();
     CLOG_FORMAT_LINE(buf, CLOG_BUF_SIZE, ms, level, fmt, msg_len);
     /* the sink may have shut the log down */
     if (!clog_cfg.initialized) {
@@ -129,14 +138,13 @@ void clog_write(ClogLevel level, const char *fmt, ...)
 
     if (clog_cfg.lost)
         report_lost(ms);
-    failed = 0;
     if (fprintf(clog_state.fp, "%s\n", buf) < 0)
-        failed = clog_state.torn = 1;
+        failed = clog_cfg.torn = 1;
 
     /* stdio's buffer to the kernel, then the kernel's to disk */
     if (CLOG_WANTS_FLUSH(level)) {
         if (fflush(clog_state.fp) != 0)
-            failed = clog_state.torn = 1;
+            failed = clog_cfg.torn = 1;
         /* a pipe or a terminal cannot be synced: that loses nothing */
         if (clog_state.fp != stderr && fsync(fileno(clog_state.fp)) != 0 &&
             errno != EINVAL && errno != ENOTSUP)

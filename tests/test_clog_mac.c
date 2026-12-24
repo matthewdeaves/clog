@@ -18,7 +18,7 @@
 static char g_file[4096];
 static long g_len, g_pos;
 static int g_exists;
-static OSType g_type;
+static OSType g_type, g_creator;
 static int g_writes, g_flushes, g_open, g_vol_flushes;
 static unsigned char g_name[256];   /* last name created, a Pascal string */
 /* Errors the next calls return (noErr: none) */
@@ -43,13 +43,14 @@ static unsigned long g_ticks = 60;
 unsigned long TickCount(void) { return g_ticks; }
 OSErr Create(const unsigned char *n, short v, long c, long t)
 {
-    (void)v; (void)c;
+    (void)v;
     memcpy(g_name, n, (size_t)n[0] + 1);
     g_creates++;
     if (g_create_err) return g_create_err;
     if (g_exists) return dupFNErr;
     g_exists = 1;
     g_type = (OSType)t;
+    g_creator = (OSType)c;
     g_len = 0;
     return noErr;
 }
@@ -438,6 +439,48 @@ static void test_sink_shutdown(void)
     clog_set_network_sink(NULL, NULL);
 }
 
+/* A line lost at the very end of a run */
+static void test_lost_at_end(void)
+{
+    int writes;
+
+    lose_one();
+    clog_shutdown();
+    check(file_is(FIRST LOST1), "shutdown reports a lost line");
+
+    lose_one();
+    g_write_err = ioErr;
+    writes = g_writes;
+    clog_shutdown();
+    g_write_err = noErr;
+    check(g_writes == writes + 1 && g_open == 0 && file_is(FIRST),
+          "it tries once, and closes anyway");
+}
+
+static char g_sunk[400];
+static int g_sunk_kept;
+
+/* Shuts the log down, then reads its line again */
+static void shutdown_keeping_sink(const char *msg, int len, void *user_data)
+{
+    (void)user_data;
+    memcpy(g_sunk, msg, (size_t)len + 1);
+    g_write_err = noErr;        /* so that shutdown's report gets through */
+    clog_shutdown();
+    g_sunk_kept = strcmp(g_sunk, msg) == 0;
+}
+
+static void test_sink_shutdown_after_loss(void)
+{
+    lose_one();
+    clog_set_network_sink(shutdown_keeping_sink, NULL);
+    g_write_err = ioErr;
+    CLOG_ERR("lost");           /* the report fails before the sink */
+    check(g_sunk_kept && file_is(FIRST LOST1),
+          "the report leaves the sink's line alone");
+    clog_set_network_sink(NULL, NULL);
+}
+
 static int name_is(const char *want)
 {
     return g_name[0] == strlen(want) &&
@@ -449,6 +492,8 @@ static void test_file_names(void)
     g_exists = 0;
     clog_init("MacTest", CLOG_LVL_WARN);
     check(name_is("MacTest Log"), "default name is the app's plus Log");
+    check(g_type == (OSType)'TEXT' && g_creator == (OSType)'CLog',
+          "a new file is a text file of clog's");
     clog_shutdown();
 
     clog_init("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij", CLOG_LVL_WARN);
@@ -461,6 +506,9 @@ static void test_file_names(void)
     check(name_is("Other Log"), "clog_set_file names the file");
     clog_shutdown();
     clog_set_file(NULL);
+    clog_init("MacTest", CLOG_LVL_WARN);
+    check(name_is("MacTest Log"), "and NULL returns to the default");
+    clog_shutdown();
 }
 
 /* A name over 255 characters must not be cut: that is another file */
@@ -561,6 +609,8 @@ int main(void)
     test_errors();
     test_flush_modes();
     test_sink_shutdown();
+    test_lost_at_end();
+    test_sink_shutdown_after_loss();
     test_reinit_and_null();
     test_file_names();
     test_too_long_name();

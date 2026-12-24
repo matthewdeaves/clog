@@ -43,12 +43,12 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
    AND NOT CMAKE_SYSTEM_NAME MATCHES "Retro68|RetroPPC|RetroCarbon")
     enable_testing()
     # The POSIX backend over a clock the test can set back, an fsync it can
-    # count and an fflush it can fail
+    # count and an fflush and an fclose it can fail
     add_library(clog_faked STATIC src/clog_posix.c)
     target_include_directories(clog_faked PUBLIC include)
     target_compile_definitions(clog_faked PRIVATE
                                gettimeofday=fake_gettimeofday fsync=fake_fsync
-                               fflush=fake_fflush)
+                               fflush=fake_fflush fclose=fake_fclose)
     add_executable(test_clog tests/test_clog.c)
     target_link_libraries(test_clog clog_faked)
     add_test(NAME test_clog COMMAND test_clog)

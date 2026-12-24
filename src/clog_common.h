@@ -16,14 +16,14 @@ static struct {
     int               append;
     int               flush_mode;
     int               lost;             /* lines the file did not take */
+    int               torn;             /* and one may be partly written */
     ClogNetworkSink   net_sink;
     void             *net_sink_data;
 } clog_cfg;
 /* Set while a line is being handled, so that a sink cannot recurse */
 static volatile int clog_in_write;
 
-/* The tests each backend makes around a line.  Macros, like the one below,
-   so that the 68000 pays for no extra call. */
+/* Macros, here and below, so that the 68000 pays for no extra call */
 #define CLOG_SKIP(level)                                                    \
     (clog_in_write || !clog_cfg.initialized || (level) > clog_cfg.min_level)
 
@@ -82,16 +82,13 @@ void clog_set_network_sink(ClogNetworkSink fn, void *user_data)
     clog_cfg.net_sink_data = user_data;
 }
 
-/* For clog_write only, as it reads the arguments after fmt.  Build
- * "[      ms][LVL] message" in buf, cut to fit, and hand it to the sink before
- * the file write, so it survives a crash.  The sink may call clog_shutdown:
- * check clog_cfg.initialized afterwards.  A macro, so that an unoptimised
- * 68000 build pays for no call or stack. */
+/* For clog_write only (it reads the arguments after fmt): build the line in
+ * buf, cut to fit, and hand it to the sink before the file write, to survive
+ * a crash.  Then check clog_cfg.initialized: the sink may shut down. */
 #define CLOG_FORMAT_LINE(buf, size, ms, level, fmt, msg_len)                \
     do {                                                                    \
         va_list ap;                                                         \
-        int body_len;                                                       \
-        int avail;                                                          \
+        int body_len, avail;                                                \
                                                                             \
         /* at most 28 characters, so it always fits */                      \
         msg_len = snprintf(buf, size, "[%8lu][%s] ", ms,                    \
@@ -100,7 +97,6 @@ void clog_set_network_sink(ClogNetworkSink fn, void *user_data)
         va_start(ap, fmt);                                                  \
         body_len = vsnprintf(buf + msg_len, (size_t)avail, fmt, ap);        \
         va_end(ap);                                                         \
-        /* vsnprintf returns chars that would be written; cap to buffer */  \
         if (body_len < 0) body_len = 0;                                     \
         if (body_len >= avail) body_len = avail - 1;                        \
         msg_len += body_len;                                                \

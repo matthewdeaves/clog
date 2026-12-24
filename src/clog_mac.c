@@ -17,8 +17,11 @@ static struct {
     unsigned long     start_ticks;
     short             ref_num;
     short             vref;             /* the log's volume */
-    int               torn;             /* a lost line was partly written */
 } clog_state;
+
+/* 1/60 s ticks to ms: * 50 / 3, split so that the product cannot overflow.
+   The result wraps after 49.7 days. */
+#define TICKS_MS(t) ((t) / 3UL * 50UL + (t) % 3UL * 50UL / 3UL)
 
 /* Create the file, or check that an existing one is a text log (truncating an
    application would destroy its code on PowerPC), then open it.  Carbon has
@@ -28,18 +31,15 @@ static OSErr open_log(ConstStr255Param pname)
     OSErr err;
     FInfo info;
 
+    info.fdType = 'TEXT';               /* as a new file is */
 #if TARGET_API_MAC_CARBON
     err = HCreate(0, 0, pname, 'CLog', 'TEXT');
     if (err == dupFNErr)
         err = HGetFInfo(0, 0, pname, &info);
-    else
-        info.fdType = 'TEXT';
 #else
     err = Create(pname, 0, 'CLog', 'TEXT');
     if (err == dupFNErr)
         err = GetFInfo(pname, 0, &info);
-    else
-        info.fdType = 'TEXT';
 #endif
     if (err != noErr)
         return err;
@@ -73,6 +73,22 @@ static OSErr mark_run(void)
                            last == '\r' ? "" : "\r", clog_state.app_name);
     /* a locked file opens, read-only: this is where that shows */
     return FSWrite(clog_state.ref_num, &count, mark);
+}
+
+/* Not in buf: a sink that shuts the log down is still reading it */
+static void report_lost(unsigned long ms)
+{
+    char line[64];
+    long len, count;
+
+    count = len = (long)snprintf(line, sizeof(line), "%s" CLOG_LOST_LINE "\r",
+                         clog_cfg.torn ? "\r" : "", ms, clog_cfg.lost);
+    SetFPos(clog_state.ref_num, fsFromLEOF, 0);
+    if (FSWrite(clog_state.ref_num, &count, line) == noErr && count == len) {
+        clog_cfg.lost = clog_cfg.torn = 0;
+    } else if (count > 0) {
+        clog_cfg.torn = 1;
+    }
 }
 
 int clog_init(const char *app_name, ClogLevel level)
@@ -120,8 +136,7 @@ int clog_init(const char *app_name, ClogLevel level)
         return -1;
     }
 
-    clog_cfg.lost = 0;
-    clog_state.torn = 0;
+    clog_cfg.lost = clog_cfg.torn = 0;
     clog_state.start_ticks = TickCount();
     clog_cfg.initialized = 1;
     return 0;
@@ -129,36 +144,24 @@ int clog_init(const char *app_name, ClogLevel level)
 
 void clog_shutdown(void)
 {
+    unsigned long ticks;
+
     if (!clog_cfg.initialized)
         return;
 
+    if (clog_cfg.lost) {
+        ticks = TickCount() - clog_state.start_ticks;
+        report_lost(TICKS_MS(ticks));
+    }
     FSClose(clog_state.ref_num);
     FlushVol(NULL, clog_state.vref);
     clog_cfg.initialized = 0;
 }
 
-/* Uses buf: call before building a line */
-static void report_lost(unsigned long ms)
-{
-    long len, count;
-
-    len = (long)snprintf(buf, CLOG_BUF_SIZE, "%s" CLOG_LOST_LINE "\r",
-                         clog_state.torn ? "\r" : "", ms, clog_cfg.lost);
-    count = len;
-    SetFPos(clog_state.ref_num, fsFromLEOF, 0);
-    if (FSWrite(clog_state.ref_num, &count, buf) == noErr && count == len) {
-        clog_cfg.lost = 0;
-        clog_state.torn = 0;
-    } else if (count > 0) {
-        clog_state.torn = 1;
-    }
-}
-
 void clog_write(ClogLevel level, const char *fmt, ...)
 {
     unsigned long ticks, ms;
-    int msg_len;
-    int failed = 0;
+    int msg_len, failed = 0;
     long count;
 
     if (CLOG_SKIP(level))
@@ -166,10 +169,8 @@ void clog_write(ClogLevel level, const char *fmt, ...)
 
     clog_in_write = 1;
 
-    /* 1/60 s ticks: ms = ticks * 50 / 3, split so that the product cannot
-       overflow.  The result wraps after 49.7 days. */
     ticks = TickCount() - clog_state.start_ticks;
-    ms = ticks / 3UL * 50UL + ticks % 3UL * 50UL / 3UL;
+    ms = TICKS_MS(ticks);
 
     if (clog_cfg.lost)
         report_lost(ms);
@@ -191,7 +192,7 @@ void clog_write(ClogLevel level, const char *fmt, ...)
         count != msg_len) {
         failed = 1;
         if (count > 0)
-            clog_state.torn = 1;
+            clog_cfg.torn = 1;
     }
 
     /* The file's buffer, then the catalogue: until both, no byte is sure to

@@ -27,12 +27,14 @@ static long clock_back = 0;   /* seconds the clock has been set back */
 static int fsyncs = 0;
 static int fsync_errno = 0;   /* fsync fails with this */
 static int fflush_fails = 0;  /* this many calls report failure */
+static int fclose_fails = 0;  /* the next close reports failure */
 static long fixed_sec = 0;    /* non-zero: the time is exactly this */
 static long fixed_usec = 0;
 
 int fake_gettimeofday(struct timeval *tv, void *tz);
 int fake_fsync(int fd);
 int fake_fflush(FILE *fp);
+int fake_fclose(FILE *fp);
 
 int fake_gettimeofday(struct timeval *tv, void *tz)
 {
@@ -62,6 +64,17 @@ int fake_fflush(FILE *fp)
     int rc = fflush(fp);
     if (fflush_fails) {
         fflush_fails--;
+        errno = EIO;
+        return EOF;
+    }
+    return rc;
+}
+
+int fake_fclose(FILE *fp)
+{
+    int rc = fclose(fp);
+    if (fclose_fails) {
+        fclose_fails = 0;
         errno = EIO;
         return EOF;
     }
@@ -166,27 +179,44 @@ static void test_level_filtering(void)
     remove("test_filter.log");
 }
 
+/* A second shutdown must not close the descriptor's next owner */
 static void test_double_shutdown(void)
 {
+    FILE *next;
+
     clog_set_file("test_double.log");
     clog_init("TestApp", CLOG_LVL_INFO);
     clog_shutdown();
+    next = fopen("test_double.log", "a");
     clog_shutdown();
-    check(1, "double shutdown does not crash");
+    check(next != NULL && fputs("x", next) >= 0 && fclose(next) == 0,
+          "double shutdown closes nothing more");
     remove("test_double.log");
+}
+
+static int early_calls = 0;
+
+static void early_sink(const char *msg, int len, void *user_data)
+{
+    (void)msg;
+    (void)len;
+    (void)user_data;
+    early_calls++;
 }
 
 static void test_write_before_init(void)
 {
-    /* Should be a no-op, not crash */
-    CLOG_INFO("should not crash");
-    check(1, "write before init is a no-op");
+    clog_set_network_sink(early_sink, NULL);
+    CLOG_ERR("dropped");
+    check(early_calls == 0 && clog_set_level(CLOG_LVL_ERR) == -1,
+          "a line logged before init is dropped");
+    clog_set_network_sink(NULL, NULL);
 }
 
 static void test_shutdown_before_init(void)
 {
     clog_shutdown();
-    check(1, "shutdown before init is a no-op");
+    check(clog_set_file(NULL) == 0, "shutdown before init is a no-op");
 }
 
 static void test_custom_file(void)
@@ -450,30 +480,45 @@ static void test_usec_borrow(void)
     remove("test_borrow.log");
 }
 
+/* Send stderr to test_stderr.log; returns what stderr_back wants */
+static int catch_stderr(void)
+{
+    int old = dup(2);
+
+    fflush(stderr);
+    if (freopen("test_stderr.log", "w", stderr) == NULL)
+        exit(1);
+    return old;
+}
+
+static void stderr_back(int old, char *err, int size)
+{
+    fflush(stderr);
+    dup2(old, 2);
+    close(old);
+    read_file("test_stderr.log", err, size);
+    remove("test_stderr.log");
+}
+
 static void test_default_stderr(void)
 {
     char out[256], err[256];
-    int old_out = dup(1), old_err = dup(2);
+    int old_out = dup(1), old_err;
 
     fflush(stdout);
-    fflush(stderr);
-    if (freopen("test_stdout.log", "w", stdout) == NULL ||
-        freopen("test_stderr.log", "w", stderr) == NULL)
+    if (freopen("test_stdout.log", "w", stdout) == NULL)
         exit(1);
+    old_err = catch_stderr();
     clog_set_file(NULL);
     clog_init("TestApp", CLOG_LVL_INFO);
     CLOG_INFO("where");
     clog_shutdown();
     fputs("after\n", stderr);    /* lost if shutdown closed stderr */
+    stderr_back(old_err, err, (int)sizeof(err));
     fflush(stdout);
-    fflush(stderr);
     dup2(old_out, 1);
-    dup2(old_err, 2);
     close(old_out);
-    close(old_err);
-
     read_file("test_stdout.log", out, (int)sizeof(out));
-    read_file("test_stderr.log", err, (int)sizeof(err));
     check(strstr(err, "][INF] where\n") != NULL && out[0] == '\0',
           "the default destination is stderr, not stdout");
     /* check() reports on stderr, so this one cannot use it */
@@ -482,7 +527,6 @@ static void test_default_stderr(void)
         exit(1);
     }
     remove("test_stdout.log");
-    remove("test_stderr.log");
 }
 
 static int sink_called = 0;
@@ -707,6 +751,62 @@ static void test_lost_report(void)
     remove("test_report.log");
 }
 
+#define MISSING "clog: the end of the log may be missing\n"
+
+/* One line, then a shutdown with these failures; stderr is returned in err */
+static void ending(int flush_mode, int sync_error, int flushes, int closes,
+                   char *err, int size)
+{
+    int old;
+
+    clog_set_file("test_end.log");
+    clog_set_flush(flush_mode);
+    clog_init("TestApp", CLOG_LVL_INFO);
+    fsync_errno = sync_error;
+    CLOG_ERR("one");
+    fsync_errno = 0;
+    fflush_fails = flushes;
+    fclose_fails = closes;
+    old = catch_stderr();
+    clog_shutdown();
+    stderr_back(old, err, size);
+    fflush_fails = fclose_fails = 0;
+    clog_set_flush(CLOG_FLUSH_NONE);
+}
+
+/* Lines lost at the end of a run */
+static void test_lost_at_end(void)
+{
+    char err[256];
+
+    ending(CLOG_FLUSH_ALL, EIO, 0, 0, err, (int)sizeof(err));
+    check(strcmp(unstamped("test_end.log"), "[][ERR] one\n" LOST1) == 0 &&
+          err[0] == '\0', "shutdown reports a lost line");
+    ending(CLOG_FLUSH_NONE, 0, 1, 0, err, (int)sizeof(err));
+    check(strcmp(unstamped("test_end.log"),
+                 "[][ERR] one\n\n" LOST1) == 0 && err[0] == '\0',
+          "and a failed last flush");
+    ending(CLOG_FLUSH_NONE, 0, 2, 0, err, (int)sizeof(err));
+    check(strcmp(err, MISSING) == 0, "a report that fails shows on stderr");
+    ending(CLOG_FLUSH_NONE, 0, 0, 1, err, (int)sizeof(err));
+    check(strcmp(err, MISSING) == 0, "so does a failed close");
+    ending(CLOG_FLUSH_NONE, 0, 0, 0, err, (int)sizeof(err));
+    check(err[0] == '\0', "a good ending says nothing");
+    remove("test_end.log");
+
+    /* Linux: a full disk that shows only when stdio's buffer is written */
+    if (access("/dev/full", W_OK) == 0) {
+        int old;
+
+        clog_set_file("/dev/full");
+        clog_init("TestApp", CLOG_LVL_INFO);
+        CLOG_ERR("one");
+        old = catch_stderr();
+        clog_shutdown();
+        stderr_back(old, err, (int)sizeof(err));
+        check(strcmp(err, MISSING) == 0, "a full disk at the end shows too");
+    }
+}
 /* clog_init in append mode over a file holding before */
 static int appends(const char *before, const char *after)
 {
@@ -883,13 +983,13 @@ static void test_long_line(void)
 
 int main(void)
 {
-    test_default_stderr();      /* first: no earlier shutdown */
+    test_shutdown_before_init();    /* first: nothing has been opened */
+    test_write_before_init();
+    test_default_stderr();          /* before anything closes a file */
     test_init_success();
     test_output_format();
     test_level_filtering();
     test_double_shutdown();
-    test_write_before_init();
-    test_shutdown_before_init();
     test_custom_file();
     test_set_file_after_init();
     test_set_file_null_revert();
@@ -907,6 +1007,7 @@ int main(void)
     test_lost_lines();
     test_torn_line();
     test_lost_report();
+    test_lost_at_end();
     test_append_line_ends();
     test_fsync_errors();
     test_sink_lifetime();
