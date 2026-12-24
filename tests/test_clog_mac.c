@@ -344,7 +344,7 @@ static void test_long_uptime(void)
 {
     unsigned long k = ULONG_MAX / 150 + 1;   /* 3k ticks is 50k ms */
     char want[96];
-    int i;
+    long i;
 
     check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init for uptime");
     g_ticks += 3 * k + 2;
@@ -353,23 +353,42 @@ static void test_long_uptime(void)
     (void)sprintf(want, "[%8lu][ERR] late\r", 50 * k + 33);
     check(strcmp(g_file, want) == 0, "timestamp past the overflow point");
 
-    /* the longest report, under a stamp of the full 31 characters: it must fit
-       its buffer, or it brings strange bytes */
+    /* the longest report, under a stamp of the full 31 characters and with a
+       count of six digits: it must fit its buffer, or it brings strange bytes */
     clog_set_stamp(STAMP "cut");
     g_len = 0;
     g_short = 1;
     g_short_writes = 1;
-    for (i = 0; i < 12; i++) {
+    for (i = 0; i < 100000L; i++) {
         CLOG_ERR("cut, then lost");
         g_write_err = ioErr;
     }
     g_write_err = noErr;
     clog_shutdown();
     g_file[g_len] = '\0';
-    (void)sprintf(want, "a\r" STAMP "[%8lu][WRN] clog: lines lost: 12\r",
+    (void)sprintf(want, "a\r" STAMP "[%8lu][WRN] clog: lines lost: 100000\r",
                   50 * k + 33);
     clog_set_stamp(NULL);
     check(strcmp(g_file, want) == 0, "a late report of many lines is whole");
+}
+
+/* a tick is 16 2/3 ms: each of the three rests */
+static void test_each_tick(void)
+{
+    check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init for ticks");
+    g_len = 0;
+    g_ticks += 1;
+    CLOG_ERR("1");
+    g_ticks += 1;
+    CLOG_ERR("2");
+    g_ticks += 1;
+    CLOG_ERR("3");
+    g_ticks += 1;
+    CLOG_ERR("4");
+    clog_shutdown();
+    check(file_is("[      16][ERR] 1\r[      33][ERR] 2\r"
+                  "[      50][ERR] 3\r[      66][ERR] 4\r"),
+          "one, two, three and four ticks after the start");
 }
 
 /* clog_init must say no, and leave nothing open or written */
@@ -424,7 +443,10 @@ static void test_errors(void)
     clog_set_append(0);
     g_locked = 0;
     check(file_is("old log\r"), "locked file left intact");
+}
 
+static void test_write_errors(void)
+{
     /* A full disk loses the line, but not the log */
     check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init for write errors");
     g_write_err = ioErr;
@@ -498,6 +520,28 @@ static void test_flush_modes(void)
     g_write_err = noErr;
     check(g_pending == ON_DISK, "a lost line still takes those before it to disk");
     clog_shutdown();
+    clog_set_flush(CLOG_FLUSH_NONE);
+}
+
+/* A lost line's report goes to disk as a warning does */
+static void test_report_flushed(void)
+{
+    int mode;
+
+    for (mode = CLOG_FLUSH_NONE; mode <= CLOG_FLUSH_ERRORS; mode++) {
+        int before;
+
+        clog_set_flush(mode);
+        existing_file('TEXT', "");
+        clog_init("MacTest", CLOG_LVL_INFO);
+        g_write_err = ioErr;
+        CLOG_INFO("lost");
+        g_write_err = noErr;
+        before = g_flushes;
+        clog_shutdown();
+        check(g_flushes - before == (mode != CLOG_FLUSH_NONE),
+              "the report is flushed under a flush mode only");
+    }
     clog_set_flush(CLOG_FLUSH_NONE);
 }
 
@@ -586,12 +630,13 @@ static void test_sink_reentry(void)
         g_sink_calls = 0;
         clog_set_network_sink(logging_sink, NULL);
         CLOG_ERR("first");
-        check(g_sink_calls == 1 && g_open == 1 && file_is(FIRST),
-              g_reinit ? "the line goes to the log the sink opened"
+        check(g_sink_calls == 1 && g_open == 1 &&
+              file_is(g_reinit ? "" : FIRST),
+              g_reinit ? "a new log gets no line of the run before it"
                        : "a log call inside the sink is dropped");
         clog_set_network_sink(NULL, NULL);
         CLOG_ERR("kept");
-        check(file_is(FIRST KEPT), "and later lines are not");
+        check(file_is(g_reinit ? KEPT : FIRST KEPT), "and later lines are not");
         clog_shutdown();
     }
 }
@@ -763,8 +808,11 @@ int main(void)
     test_append();
     test_lost_report();
     test_long_uptime();
+    test_each_tick();
     test_errors();
+    test_write_errors();
     test_flush_modes();
+    test_report_flushed();
     test_sink_shutdown();
     test_lost_at_end();
     test_sink_shutdown_after_loss();

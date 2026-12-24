@@ -71,7 +71,7 @@ static OSErr mark_run(const char *app_name)
 static int clog_port_open(const char *app_name)
 {
     const char *fname;
-    char default_name[32];              /* HFS names have 31 characters */
+    static char default_name[32];       /* not on a 68000's stack */
     Str255 pname;
     OSErr err;
     size_t len;

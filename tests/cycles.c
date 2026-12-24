@@ -70,6 +70,19 @@ static void Figure(const char *name, unsigned v)
     Number(v);
 }
 
+/* The disk calls and heap bytes of the line just timed */
+static void Counts(void)
+{
+    if (sWrites) {
+        Figure(", SetFPos ", sSeeks);
+        Figure(", FSWrite ", sWrites);
+        Figure(", PBFlushFile ", sFlushes);
+        Figure(", FlushVol ", sVolFlushes);
+    }
+    if (sHeapUsed)
+        Figure(", heap bytes ", sHeapUsed);
+}
+
 #define COST(name, call) \
     do { \
         unsigned from; \
@@ -79,14 +92,7 @@ static void Figure(const char *name, unsigned v)
         from = (unsigned)Ask(3, 0) - from - sEmpty; \
         Say(name); \
         Figure(": ", from); \
-        if (sWrites) { \
-            Figure(", SetFPos ", sSeeks); \
-            Figure(", FSWrite ", sWrites); \
-            Figure(", PBFlushFile ", sFlushes); \
-            Figure(", FlushVol ", sVolFlushes); \
-        } \
-        if (sHeapUsed) \
-            Figure(", heap bytes ", sHeapUsed); \
+        Counts(); \
         Say("\n"); \
     } while (0)
 

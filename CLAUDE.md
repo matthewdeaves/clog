@@ -24,10 +24,14 @@ cmake --build build-68k && ctest --test-dir build-68k --output-on-failure
 ```
 
 The size is what a program carries for `clog_mac.c` at `-O2` over the test's own
-headers: 2592 bytes of code, 4 of data and 432 of bss. The speed work took the code from 2159 to 2534; then 46
-bytes went to checking that the run mark was written whole and to keeping the
-plain text when `vsnprintf` fails, and 12 to choosing the flush before a
-lost-line report, which also saves a few cycles.
+headers: 2620 bytes of code, 4 of data and 464 of bss. The speed work took the
+code from 2159 to 2534; then 46 bytes went to checking that the run mark was
+written whole and to keeping the plain text when `vsnprintf` fails, and 12 to
+choosing the flush before a lost-line report, which also saves a few cycles.
+Then 26 went to dropping the line of a run that a sink ended and to flushing the
+lost-line report (a line without a sink became 28 cycles cheaper, one with a
+sink 30 dearer), and 2 of code with 32 of bss to keeping the default log name
+off the stack.
 
 `.specify/scripts`, `.specify/templates` and `.claude/commands/speckit.*` are
 a third-party tool kept until the owner decides: not clog's code, leave them.
@@ -35,8 +39,8 @@ a third-party tool kept until the owner decides: not clog's code, leave them.
 CI also runs both backends' tests under AddressSanitizer and UBSan
 (`-DCMAKE_C_FLAGS=-fsanitize=address,undefined`), and fails on: heap use
 (`test_no_heap_*`), 600 lines or more (`health`), a 68k function over 384 bytes of
-stack (as CI builds, without `-Os`), and a release tag that is not the project's
-version.
+stack (built without optimising and for size), and a release tag that is not the
+project's version.
 
 CI builds and tests on Ubuntu and macOS with their current compilers, and on
 Linux with GCC 2.95 and 3.3, and cross-compiles for 68k, PowerPC and Carbon
@@ -45,10 +49,12 @@ or build with Apple's own GCC.
 
 `cmake --build build --target health` (CI runs it) needs `lizard` 1.24.3,
 `cppcheck`, `clang-tidy`, `shellcheck` and `jscpd` 5.4.4: 60 lines and
-complexity 15 a function, no clone of 10 lines, no dead code (macros
-and struct fields by `tools/unused.cmake`), no finding. A finding is mended, or
-excused where it stands. Sizes are lizard and not clang-tidy, which has no
-cyclomatic limit.
+complexity 15 a function (the tests' too), no clone of 10 lines in `src` and
+`include`, no dead code (macros and struct fields by `tools/unused.cmake`), no
+finding. A finding is mended, or excused where it stands. Sizes are lizard and
+not clang-tidy, which has no cyclomatic limit. clang-tidy does not read
+`tests/cycles.c`: it needs GameKit's 68000 assembly, so only the Retro68 build of
+the cycles test compiles it.
 
 `cmake --build build --target mutants` (before a release; image
 `home-server/retro-ci:3-council`, Mull for clang 19) must catch 80 % of the
@@ -76,6 +82,9 @@ but a program of the owner's that is not on this machine calls it.
 
 ## Recent Changes
 
+- v1.7.1: a network sink that calls `clog_init` no longer gets the old run's line
+  into the new log; under a flush mode the lost-line report goes to disk as a
+  warning does; less stack in a Classic Mac's `clog_init`, within 384 bytes at `-Os`.
 - v1.7.0: `clog_set_stamp`; a line costs a 68000 a fifth to just over half of
   what it did (prefix by hand, text before the first `%` not formatted); an appended run
   on a POSIX log that cannot be read starts on a line of its own, and on a Mac

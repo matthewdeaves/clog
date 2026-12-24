@@ -93,12 +93,15 @@ jobs:
 
       - name: Build for 68k
         run: |
-          mkdir build-68k && cd build-68k
           # a 68000 has little stack (docs/usage.md).  384 is the Mac line
-          # buffer: a function that takes it from the stack fails.
-          cmake .. -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/m68k-apple-macos/cmake/retro68.toolchain.cmake \
-            -DCMAKE_C_FLAGS=-Wstack-usage=384
-          make
+          # buffer: a function that takes it from the stack fails.  Without
+          # optimising, and as docs/usage.md builds it, for size.
+          for type in "" MinSizeRel; do
+            cmake -S . -B "build-68k$type" -DCMAKE_BUILD_TYPE="$type" \
+              -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/m68k-apple-macos/cmake/retro68.toolchain.cmake \
+              -DCMAKE_C_FLAGS=-Wstack-usage=384
+            cmake --build "build-68k$type"
+          done
 
   build-ppc:
     runs-on: ubuntu-24.04
@@ -109,12 +112,12 @@ jobs:
 
       - name: Build for PPC
         run: |
-          mkdir build-ppc && cd build-ppc
-          cmake .. -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
-          make
+          cmake -S . -B build-ppc -DCMAKE_BUILD_TYPE=MinSizeRel \
+            -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+          cmake --build build-ppc
 
       - name: Build for Carbon
         run: |
-          mkdir build-carbon && cd build-carbon
-          cmake .. -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retrocarbon.toolchain.cmake
-          make
+          cmake -S . -B build-carbon -DCMAKE_BUILD_TYPE=MinSizeRel \
+            -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retrocarbon.toolchain.cmake
+          cmake --build build-carbon
