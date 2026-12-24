@@ -53,13 +53,35 @@ static OSErr open_log(ConstStr255Param pname)
 #endif
 }
 
+/* Appending: go to the end of the file and write the run mark */
+static OSErr mark_run(void)
+{
+    char mark[64];
+    char last = '\r';
+    long count = 1, size = 0;
+    OSErr err;
+
+    err = SetFPos(clog_state.ref_num, fsFromLEOF, 0);
+    if (err != noErr)
+        return err;
+    /* Was the last line cut?  An empty file refuses the seek, and then the
+       next write too. */
+    GetEOF(clog_state.ref_num, &size);
+    if (size > 0 && SetFPos(clog_state.ref_num, fsFromLEOF, -1) == noErr)
+        FSRead(clog_state.ref_num, &count, &last);
+    count = (long)snprintf(mark, sizeof(mark), CLOG_RUN_MARK "\r",
+                           last == '\r' ? "" : "\r", clog_state.app_name);
+    /* a locked file opens, read-only: this is where that shows */
+    return FSWrite(clog_state.ref_num, &count, mark);
+}
+
 int clog_init(const char *app_name, ClogLevel level)
 {
     const char *fname;
     char default_name[32];              /* HFS names have 31 characters */
     Str255 pname;
     OSErr err;
-    int len;
+    size_t len;
 
     if (clog_cfg.initialized)
         clog_shutdown();
@@ -80,41 +102,22 @@ int clog_init(const char *app_name, ClogLevel level)
     }
 
     /* As a Pascal string.  A cut name could be another file's. */
-    if (strlen(fname) > 255)
+    len = strlen(fname);
+    if (len > 255)
         return -1;
-    len = (int)strlen(fname);
     pname[0] = (unsigned char)len;
-    memcpy(&pname[1], fname, (size_t)len);
+    memcpy(&pname[1], fname, len);
 
     if (open_log(pname) != noErr)
         return -1;
 
-    /* The volume is for FlushVol.  Append at the end, or empty the file. */
+    /* The volume is for FlushVol.  Then append, or empty the file. */
     err = GetVRefNum(clog_state.ref_num, &clog_state.vref);
     if (err == noErr)
-        err = clog_cfg.append ? SetFPos(clog_state.ref_num, fsFromLEOF, 0)
-                              : SetEOF(clog_state.ref_num, 0);
+        err = clog_cfg.append ? mark_run() : SetEOF(clog_state.ref_num, 0);
     if (err != noErr) {
         FSClose(clog_state.ref_num);
         return -1;
-    }
-
-    if (clog_cfg.append) {
-        char mark[64];
-        char last = '\r';
-        long count = 1, size = 0;
-        GetEOF(clog_state.ref_num, &size);
-        /* Was the last line cut?  An empty file refuses the seek, and then
-           the next write too. */
-        if (size > 0 && SetFPos(clog_state.ref_num, fsFromLEOF, -1) == noErr)
-            FSRead(clog_state.ref_num, &count, &last);
-        count = (long)snprintf(mark, sizeof(mark), CLOG_RUN_MARK "\r",
-                               last == '\r' ? "" : "\r", clog_state.app_name);
-        /* a locked file opens, read-only: this is where that shows */
-        if (FSWrite(clog_state.ref_num, &count, mark) != noErr) {
-            FSClose(clog_state.ref_num);
-            return -1;
-        }
     }
 
     clog_cfg.lost = 0;
@@ -131,7 +134,6 @@ void clog_shutdown(void)
 
     FSClose(clog_state.ref_num);
     FlushVol(NULL, clog_state.vref);
-    clog_state.ref_num = 0;
     clog_cfg.initialized = 0;
 }
 
@@ -154,8 +156,7 @@ static void report_lost(unsigned long ms)
 
 void clog_write(ClogLevel level, const char *fmt, ...)
 {
-    unsigned long ticks;
-    unsigned long ms;
+    unsigned long ticks, ms;
     int msg_len;
     int failed = 0;
     long count;
@@ -165,7 +166,8 @@ void clog_write(ClogLevel level, const char *fmt, ...)
 
     clog_in_write = 1;
 
-    /* 1/60 s ticks: ms = ticks * 50 / 3, split so it cannot overflow */
+    /* 1/60 s ticks: ms = ticks * 50 / 3, split so that the product cannot
+       overflow.  The result wraps after 49.7 days. */
     ticks = TickCount() - clog_state.start_ticks;
     ms = ticks / 3UL * 50UL + ticks % 3UL * 50UL / 3UL;
 
