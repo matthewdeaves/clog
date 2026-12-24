@@ -98,7 +98,7 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
     find_program(CLOG_CLANG clang)
     find_program(CLOG_CLANGXX clang++)
     set(header ${CMAKE_CURRENT_SOURCE_DIR}/tests/header.cpp)
-    set(wrong ${CMAKE_CURRENT_BINARY_DIR}/wrong_format.c)
+    set(wrong ${CMAKE_CURRENT_BINARY_DIR}/wrong.c)
     file(WRITE ${wrong}
          "#include \"clog.h\"\nvoid f(void) { CLOG_ERR(\"%d\", \"x\"); }\n")
     set(strict -pedantic-errors -Wall -Wextra -Werror -Wvariadic-macros
@@ -126,7 +126,7 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
         add_test(NAME test_header_${name}_format
                  COMMAND ${cc} -std=c89 ${strict} -fsyntax-only ${wrong})
         set_tests_properties(test_header_${name}_format PROPERTIES
-                             PASS_REGULAR_EXPRESSION "format")
+                             PASS_REGULAR_EXPRESSION "error=format|Wformat")
         if(cxx)
             # without extern "C" this does not link; the second test runs it
             set(program ${CMAKE_CURRENT_BINARY_DIR}/header_${name}_cpp)
@@ -152,9 +152,11 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
 
     # The Mac backend against a fake File Manager.  -Wno-multichar: Mac file
     # types such as 'TEXT' are multi-character constants, which GCC warns of
-    add_executable(test_clog_mac tests/test_clog_mac.c src/clog_mac.c)
-    target_include_directories(test_clog_mac PRIVATE include tests/mac_stubs)
-    target_compile_options(test_clog_mac PRIVATE -Wno-multichar)
+    add_library(clog_mac_faked STATIC src/clog_mac.c)
+    target_include_directories(clog_mac_faked PUBLIC include tests/mac_stubs)
+    target_compile_options(clog_mac_faked PUBLIC -Wno-multichar)
+    add_executable(test_clog_mac tests/test_clog_mac.c)
+    target_link_libraries(test_clog_mac clog_mac_faked)
     add_test(NAME test_clog_mac COMMAND test_clog_mac)
 
     # The same tests over the Carbon calls (HCreate, HOpenDF, HGetFInfo)
@@ -164,10 +166,17 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
     target_compile_definitions(test_clog_carbon PRIVATE TARGET_API_MAC_CARBON=1)
     target_compile_options(test_clog_carbon PRIVATE -Wno-multichar)
     add_test(NAME test_clog_carbon COMMAND test_clog_carbon)
+
+    # No heap, in either backend
+    foreach(lib clog clog_mac_faked)
+        add_test(NAME test_no_heap_${lib} COMMAND ${CMAKE_COMMAND}
+                 -DNM=${CMAKE_NM} -DLIB=$<TARGET_FILE:${lib}>
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/no_heap.cmake)
+    endforeach()
 endif()
 
-# cmake --build <dir> --target health: function sizes (lizard), dead code
-# (cppcheck) and clones of 10 lines or more (jscpd).  Only when clog is the
+# cmake --build <dir> --target health: the 600 lines, function sizes (lizard),
+# dead code (cppcheck) and clones of 10 lines or more (jscpd).  Only when clog is the
 # project, so that the name is not taken from a project that adds clog.
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR
    AND NOT CMAKE_SYSTEM_NAME MATCHES "Retro68|RetroPPC|RetroCarbon")
@@ -175,6 +184,7 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR
     # staticFunction is off: it asks for clog_shutdown to be static, which is
     # public and used by programs.
     add_custom_target(health
+        COMMAND ${CMAKE_COMMAND} -P tools/line_limit.cmake
         COMMAND lizard -C 15 -L 60 -a 7 --warnings_only src include
         COMMAND cppcheck --quiet --error-exitcode=1 --enable=unusedFunction
                 --check-level=exhaustive --suppress=staticFunction

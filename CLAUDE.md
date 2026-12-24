@@ -13,6 +13,13 @@ clog — Minimal C89 logging library for Classic Macintosh and modern systems. O
 mkdir -p build && cd build && cmake .. && make && ctest --output-on-failure
 ```
 
+`.specify/scripts`, `.specify/templates` and `.claude/commands/speckit.*` are
+a third-party tool kept until the owner decides: not clog's code, leave them.
+
+CI also fails on: heap use (`test_no_heap_*`), 600 lines or more (`health`), a
+68k function over 448 bytes of stack, and a release tag that is not the
+project's version.
+
 `cmake --build build --target health` needs `lizard` 1.24.3, `cppcheck` and
 `jscpd` 5.4.4: 60 lines and complexity 15 a function, no clone of 10 lines, no
 dead code. Sizes are lizard and not clang-tidy, which has no cyclomatic limit

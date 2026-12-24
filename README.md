@@ -75,8 +75,8 @@ Classic Mac, `src/clog_mac.c`) with your program and add `-Iinclude`.
 
 ## Build it yourself
 
-You need CMake and GCC or Clang (a C++ compiler only for the two C++ tests,
-which are cut short or left out without one). This builds `libclog.a` and runs
+You need CMake and GCC or Clang (a C++ compiler only for the C++ tests, which
+are left out without one). This builds `libclog.a` and runs
 the tests on Linux or macOS:
 
 ```bash

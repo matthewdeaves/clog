@@ -79,7 +79,7 @@ jobs:
           echo "ef07b354791ca5c47ec466c46a30d83a8ae0e78ea39d53e4db561bc1c987b07a  /tmp/jscpd.tgz" | sha256sum -c
           tar xzf /tmp/jscpd.tgz -C /tmp && echo /tmp/package/bin >> "$GITHUB_PATH"
 
-      - name: Complexity, duplicates and dead code
+      - name: Lines, complexity, duplicates and dead code
         run: cmake -B build && cmake --build build --target health
 
   # Cross-compilation jobs: the code compiles for the Classic Mac targets
@@ -93,7 +93,10 @@ jobs:
       - name: Build for 68k
         run: |
           mkdir build-68k && cd build-68k
-          cmake .. -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/m68k-apple-macos/cmake/retro68.toolchain.cmake
+          # no function may take more stack than clog_init does, with room
+          # for a compiler's choices: a 68000 has little (docs/usage.md)
+          cmake .. -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/m68k-apple-macos/cmake/retro68.toolchain.cmake \
+            -DCMAKE_C_FLAGS=-Wstack-usage=448
           make
 
   build-ppc:
