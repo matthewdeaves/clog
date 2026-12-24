@@ -46,9 +46,12 @@ int clog_set_append(int enable)
     return 0;
 }
 
-void clog_set_level(ClogLevel level)
+int clog_set_level(ClogLevel level)
 {
+    if (!clog_cfg.initialized)
+        return -1;
     clog_cfg.min_level = level;
+    return 0;
 }
 
 int clog_set_file(const char *filename)

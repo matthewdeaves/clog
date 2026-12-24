@@ -244,6 +244,18 @@ static void test_sink_shutdown(void)
     clog_set_network_sink(NULL, NULL);
 }
 
+static void test_reinit_and_null(void)
+{
+    existing_file('TEXT', "");
+    check(clog_set_level(CLOG_LVL_ERR) == -1, "set_level before init is -1");
+    clog_init("MacTest", CLOG_LVL_WARN);
+    check(clog_init("MacTest", CLOG_LVL_WARN) == 0 && g_open == 1,
+          "init twice keeps one file open");
+    check(clog_set_level(CLOG_LVL_DEBUG) == 0, "set_level after init is 0");
+    check(clog_init(NULL, CLOG_LVL_WARN) == -1 && g_open == 0,
+          "init(NULL) shuts the open log");
+}
+
 int main(void)
 {
     char big[600];
@@ -276,5 +288,6 @@ int main(void)
     test_errors();
     test_flush_modes();
     test_sink_shutdown();
+    test_reinit_and_null();
     return failures ? 1 : 0;
 }

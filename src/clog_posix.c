@@ -28,11 +28,11 @@ static struct {
 
 int clog_init(const char *app_name, ClogLevel level)
 {
-    if (app_name == NULL)
-        return -1;
-
     if (clog_cfg.initialized)
         clog_shutdown();
+
+    if (app_name == NULL)
+        return -1;
 
     clog_cfg.min_level = level;
 

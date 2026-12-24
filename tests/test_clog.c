@@ -531,6 +531,36 @@ static void test_double_init(void)
     remove("test_double_init.log");
 }
 
+/* The lowest free descriptor: it rises if a log file is left open */
+static int next_fd(void)
+{
+    int fd = dup(0);
+    close(fd);
+    return fd;
+}
+
+static void test_reinit_and_null(void)
+{
+    char buf[2048];
+    int fd = next_fd();
+
+    clog_set_file("test_reinit.log");
+    check(clog_set_level(CLOG_LVL_ERR) == -1, "set_level before init is -1");
+    clog_init("TestApp", CLOG_LVL_INFO);
+    check(clog_init("TestApp", CLOG_LVL_INFO) == 0, "init twice");
+    check(clog_set_level(CLOG_LVL_DEBUG) == 0, "set_level after init is 0");
+    clog_shutdown();
+    check(next_fd() == fd, "init twice leaves no file open");
+
+    clog_init("TestApp", CLOG_LVL_INFO);
+    check(clog_init(NULL, CLOG_LVL_INFO) == -1, "init(NULL) returns -1");
+    check(next_fd() == fd, "init(NULL) shuts the open log");
+    CLOG_ERR("after null");
+    read_file("test_reinit.log", buf, (int)sizeof(buf));
+    check(buf[0] == '\0', "nothing is logged after init(NULL)");
+    remove("test_reinit.log");
+}
+
 int main(void)
 {
     test_init_success();
@@ -554,5 +584,7 @@ int main(void)
     test_double_init();
 
     fprintf(stderr, "\n%d failure(s)\n", failures);
+    test_reinit_and_null();
+
     return failures > 0 ? 1 : 0;
 }

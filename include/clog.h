@@ -26,10 +26,11 @@ extern "C" {
 
 /* Log severity levels (lower value = higher severity) */
 typedef enum {
-    CLOG_LVL_ERR  = 1,
-    CLOG_LVL_WARN = 2,
-    CLOG_LVL_INFO = 3,
-    CLOG_LVL_DBG  = 4
+    CLOG_LVL_ERR   = 1,
+    CLOG_LVL_WARN  = 2,
+    CLOG_LVL_INFO  = 3,
+    CLOG_LVL_DEBUG = 4,
+    CLOG_LVL_DBG   = CLOG_LVL_DEBUG     /* older name, same level */
 } ClogLevel;
 
 /* Flush modes for clog_set_flush() */
@@ -39,7 +40,8 @@ typedef enum {
 
 /* Lifecycle.
  * clog_init returns 0, or -1 if the file cannot be opened: check it, because
- * after -1 every log call does nothing.  It replaces the last run's file
+ * after -1 every log call does nothing.  Any log already open is shut down
+ * first, even when app_name is NULL (which returns -1).  It replaces the last run's file
  * unless clog_set_append(1) was called.  app_name (cut to 31 characters) is
  * the default file name on a Classic Mac, where init also refuses to open an
  * existing file that is not type TEXT: an application called app_name in the
@@ -54,9 +56,9 @@ int         clog_set_file(const char *filename);
 int         clog_set_append(int enable);
 int         clog_set_flush(int mode);
 
-/* Change the level while running.  Call after clog_init, which sets the
- * level from its own argument and so discards an earlier call. */
-void        clog_set_level(ClogLevel level);
+/* Change the level while running: returns 0, or -1 and does nothing before
+ * clog_init, which sets the level from its own argument. */
+int         clog_set_level(ClogLevel level);
 
 /* Network sink: fn gets each line, with no line ending, before it is written
  * to the file.  msg is NUL-terminated, len long, and valid only during the
@@ -89,7 +91,7 @@ const char *clog_level_name(ClogLevel level);
  * CLOG_STRIP        — all macros expand to ((void)0)
  * CLOG_MIN_LEVEL=N  — macros for levels > N expand to ((void)0)
  * CLOG_STRIP takes precedence over CLOG_MIN_LEVEL.
- * CLOG_DEBUG logs at level CLOG_LVL_DBG.
+ * CLOG_DEBUG logs at level CLOG_LVL_DEBUG.
  */
 
 /* The macros are variadic, which C89 lacks: quiet the -pedantic warning */
@@ -126,7 +128,7 @@ const char *clog_level_name(ClogLevel level);
 #endif
 
 #if CLOG_MIN_LEVEL >= 4
-#define CLOG_DEBUG(fmt, ...) clog_write(CLOG_LVL_DBG, fmt, ##__VA_ARGS__)
+#define CLOG_DEBUG(fmt, ...) clog_write(CLOG_LVL_DEBUG, fmt, ##__VA_ARGS__)
 #else
 #define CLOG_DEBUG(fmt, ...) ((void)0)
 #endif
@@ -136,7 +138,7 @@ const char *clog_level_name(ClogLevel level);
 #define CLOG_ERR(fmt, ...)   clog_write(CLOG_LVL_ERR, fmt, ##__VA_ARGS__)
 #define CLOG_WARN(fmt, ...)  clog_write(CLOG_LVL_WARN, fmt, ##__VA_ARGS__)
 #define CLOG_INFO(fmt, ...)  clog_write(CLOG_LVL_INFO, fmt, ##__VA_ARGS__)
-#define CLOG_DEBUG(fmt, ...) clog_write(CLOG_LVL_DBG, fmt, ##__VA_ARGS__)
+#define CLOG_DEBUG(fmt, ...) clog_write(CLOG_LVL_DEBUG, fmt, ##__VA_ARGS__)
 
 #endif /* CLOG_STRIP / CLOG_MIN_LEVEL */
 

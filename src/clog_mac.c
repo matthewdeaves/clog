@@ -71,11 +71,11 @@ int clog_init(const char *app_name, ClogLevel level)
     OSErr err;
     int len;
 
-    if (app_name == NULL)
-        return -1;
-
     if (clog_cfg.initialized)
         clog_shutdown();
+
+    if (app_name == NULL)
+        return -1;
 
     strncpy(clog_state.app_name, app_name, 31);
     clog_state.app_name[31] = '\0';
