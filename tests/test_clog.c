@@ -14,6 +14,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -120,6 +121,7 @@ static void test_init_success(void)
     clog_set_file("test_output.log");
     rc = clog_init("TestApp", CLOG_LVL_INFO);
     check(rc == 0, "init returns 0 on success");
+    check(CLOG_LVL_DEBUG == 4 && CLOG_LVL_DBG == 4, "debug is level 4");
     clog_shutdown();
     remove("test_output.log");
 }
@@ -311,7 +313,7 @@ static void test_set_append(void)
 
     /* Init with append mode */
     clog_set_file("append_test.log");
-    clog_set_append(1);
+    check(clog_set_append(1) == 0, "set_append before init returns 0");
     clog_init("TestApp", CLOG_LVL_INFO);
     CLOG_INFO("appended line");
     clog_shutdown();
@@ -470,25 +472,33 @@ static void test_sink_reentry(void)
           "init inside the sink leaves a working log");
 }
 
-/* 100.9 s to 101.1 s: the microseconds borrow from the seconds */
-static void test_usec_borrow(void)
+/* The timestamp of a line logged at now_s:now_us, the log begun at 100 s */
+static int stamp_is(long start_us, long now_s, long now_us, const char *ms)
 {
-    char buf[2048];
+    char buf[2048], want[64];
 
-    clog_set_file("test_borrow.log");
+    clog_set_file("test_stamp.log");
     fixed_sec = 100;
-    fixed_usec = 900000;
+    fixed_usec = start_us;
     clog_init("TestApp", CLOG_LVL_INFO);
-    fixed_sec = 101;
-    fixed_usec = 100000;
-    CLOG_INFO("later");
+    fixed_sec = now_s;
+    fixed_usec = now_us;
+    CLOG_INFO("t");
     fixed_sec = 0;
     clog_shutdown();
 
-    read_file("test_borrow.log", buf, (int)sizeof(buf));
-    check(strcmp(buf, "[     200][INF] later\n") == 0,
+    read_file("test_stamp.log", buf, (int)sizeof(buf));
+    remove("test_stamp.log");
+    sprintf(want, "[%8s][INF] t\n", ms);
+    return strcmp(buf, want) == 0;
+}
+
+static void test_timestamps(void)
+{
+    check(stamp_is(200000, 100, 900000, "700"), "milliseconds in a second");
+    check(stamp_is(900000, 101, 100000, "200"),
           "timestamp borrows across a second");
-    remove("test_borrow.log");
+    check(stamp_is(500000, 103, 499999, "2999"), "seconds are thousands");
 }
 
 /* Send stderr to test_stderr.log; returns what stderr_back wants */
@@ -525,6 +535,19 @@ static void test_default_stderr(void)
     CLOG_INFO("where");
     clog_shutdown();
     fputs("after\n", stderr);    /* lost if shutdown closed stderr */
+    /* a sink that shuts the log down; then a flush of every line */
+    sink_action = SINK_SHUTDOWN;
+    sink_calls = 0;
+    clog_set_network_sink(acting_sink, NULL);
+    clog_init("TestApp", CLOG_LVL_INFO);
+    CLOG_INFO("after the sink closed");
+    clog_set_network_sink(NULL, NULL);
+    clog_set_flush(CLOG_FLUSH_ALL);
+    clog_init("TestApp", CLOG_LVL_INFO);
+    fsyncs = 0;
+    CLOG_INFO("flushed");
+    clog_shutdown();
+    clog_set_flush(CLOG_FLUSH_NONE);
     stderr_back(old_err, err, (int)sizeof(err));
     fflush(stdout);
     dup2(old_out, 1);
@@ -532,6 +555,10 @@ static void test_default_stderr(void)
     read_file("test_stdout.log", out, (int)sizeof(out));
     check(strstr(err, "][INF] where\n") != NULL && out[0] == '\0',
           "the default destination is stderr, not stdout");
+    check(strstr(err, "after the sink closed") == NULL,
+          "nothing is written after the sink shuts the log down");
+    check(strstr(err, "flushed") != NULL && fsyncs == 0,
+          "stderr is flushed but not synced");
     /* check() reports on stderr, so this one cannot use it */
     if (strstr(err, "after\n") == NULL) {
         printf("FAIL: shutdown leaves stderr open\n");
@@ -840,6 +867,8 @@ static void test_append_line_ends(void)
           "nor does a file that ends a line");
     check(appends("cut li", "cut li\n--- new run: TestApp ---\n"),
           "a cut last line is ended before the mark");
+    check(appends("x", "x\n--- new run: TestApp ---\n"),
+          "even a line of one character");
     check(open_fds() == fds, "reading the last line leaves nothing open");
 }
 
@@ -997,24 +1026,51 @@ static void test_sink_lifetime(void)
     remove("test_life.log");
 }
 
+/* 255 characters fit: 16 of prefix and 239 more.  The sink's length shows
+   a cut one too late, which the file cannot. */
 static void test_long_line(void)
 {
     char big[600], buf[2048];
-    int len;
+    int len, n;
 
     memset(big, 'x', sizeof(big) - 1);
     big[sizeof(big) - 1] = '\0';
     clog_set_file("test_long.log");
     clog_init("TestApp", CLOG_LVL_INFO);
+    clog_set_network_sink(test_sink, NULL);
     clock_back = 100;
     CLOG_ERR("%s", big);
+    n = sink_len;
+    big[240] = '\0';
+    CLOG_ERR("%s", big);
     clock_back = 0;
+    clog_set_network_sink(NULL, NULL);
     clog_shutdown();
 
     len = read_file("test_long.log", buf, (int)sizeof(buf));
-    check(len == 256 && buf[254] == 'x' && buf[255] == '\n',
-          "a long line is cut at 255 characters");
+    check(len == 512 && buf[254] == 'x' && buf[255] == '\n' && n == 255 &&
+          sink_len == 255, "a long line is cut at 255 characters");
     remove("test_long.log");
+}
+
+/* vsnprintf cannot convert this wide character in the C locale */
+static void test_unformattable(void)
+{
+    static const wchar_t bad[] = { 0x100, 0 };
+    const char *fmt = "abc %ls";    /* not checked as C89 */
+    char buf[2048];
+
+    clog_set_file("test_bad.log");
+    clog_init("TestApp", CLOG_LVL_INFO);
+    clock_back = 100;
+    clog_write(CLOG_LVL_ERR, fmt, bad);
+    clock_back = 0;
+    clog_shutdown();
+
+    read_file("test_bad.log", buf, (int)sizeof(buf));
+    check(strcmp(buf, "[       0][ERR] \n") == 0,
+          "a message that cannot be formatted leaves the prefix");
+    remove("test_bad.log");
 }
 
 int main(void)
@@ -1032,7 +1088,7 @@ int main(void)
     test_set_append();
     test_set_append_after_init();
     test_set_flush_modes();
-    test_usec_borrow();
+    test_timestamps();
     test_clock_set_back();
     test_sink_reentry();
     test_network_sink();
@@ -1049,6 +1105,7 @@ int main(void)
     test_fsync_errors();
     test_sink_lifetime();
     test_long_line();
+    test_unformattable();
 
     fprintf(stderr, "\n%d failure(s)\n", failures);
 

@@ -25,7 +25,7 @@ static unsigned char g_name[256];   /* last name created, a Pascal string */
 static OSErr g_create_err, g_open_err, g_write_err, g_seek_err, g_eof_err;
 static OSErr g_flush_err, g_vol_err;
 static int g_creates;
-static OSErr g_vref_err;
+static OSErr g_vref_err, g_info_err, g_geteof_err;
 /* What the last flushes were given */
 static short g_flushed_ref, g_flushed_vol;
 /* A locked file opens, but read-only: writing and SetEOF fail */
@@ -43,7 +43,7 @@ static unsigned long g_ticks = 60;
 unsigned long TickCount(void) { return g_ticks; }
 OSErr Create(const unsigned char *n, short v, long c, long t)
 {
-    (void)v;
+    if (v) return ioErr;        /* the default folder, and no other */
     memcpy(g_name, n, (size_t)n[0] + 1);
     g_creates++;
     if (g_create_err) return g_create_err;
@@ -56,7 +56,8 @@ OSErr Create(const unsigned char *n, short v, long c, long t)
 }
 OSErr FSOpen(const unsigned char *n, short v, short *ref)
 {
-    (void)n; (void)v;
+    (void)n;
+    if (v) return ioErr;
     if (g_open_err) return g_open_err;
     if (!g_exists) return fnfErr;
     *ref = REF;
@@ -66,17 +67,19 @@ OSErr FSOpen(const unsigned char *n, short v, short *ref)
 }
 OSErr GetFInfo(const unsigned char *n, short v, FInfo *info)
 {
-    (void)n; (void)v;
+    (void)n;
+    if (v) return ioErr;
+    if (g_info_err) return g_info_err;
     if (!g_exists) return fnfErr;
     info->fdType = g_type;
     return noErr;
 }
 OSErr HCreate(short v, long d, const unsigned char *n, long c, long t)
-{ (void)d; return Create(n, v, c, t); }
+{ return d ? ioErr : Create(n, v, c, t); }
 OSErr HOpenDF(short v, long d, const unsigned char *n, char p, short *ref)
-{ (void)d; return p == fsRdWrPerm ? FSOpen(n, v, ref) : ioErr; }
+{ return !d && p == fsRdWrPerm ? FSOpen(n, v, ref) : ioErr; }
 OSErr HGetFInfo(short v, long d, const unsigned char *n, FInfo *info)
-{ (void)d; return GetFInfo(n, v, info); }
+{ return d ? ioErr : GetFInfo(n, v, info); }
 OSErr FSClose(short ref) { (void)ref; g_open--; return noErr; }
 OSErr SetFPos(short ref, short mode, long off)
 {
@@ -90,6 +93,7 @@ OSErr SetFPos(short ref, short mode, long off)
 OSErr GetEOF(short ref, long *eof)
 {
     (void)ref;
+    if (g_geteof_err) return g_geteof_err;
     *eof = g_len;
     return noErr;
 }
@@ -206,6 +210,18 @@ static void test_append(void)
     clog_shutdown();
     check(file_is("cut li\r--- new run: MacTest ---\r"),
           "a cut last line is ended before the mark");
+    existing_file('TEXT', "x");
+    clog_init("MacTest", CLOG_LVL_WARN);
+    clog_shutdown();
+    check(file_is("x\r--- new run: MacTest ---\r"),
+          "even a line of one character");
+    existing_file('TEXT', "old\r");
+    g_geteof_err = ioErr;
+    clog_init("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij", CLOG_LVL_WARN);
+    g_geteof_err = noErr;
+    clog_shutdown();
+    check(file_is("old\r--- new run: ABCDEFGHIJKLMNOPQRSTUVWXYZabcde ---\r"),
+          "without a length it still appends; a name is cut to 31");
 
     existing_file('TEXT', "");
     check(clog_init("MacTest", CLOG_LVL_WARN) == 0,
@@ -250,14 +266,14 @@ static void test_lost_report(void)
     /* The disk takes part of the report and none of the line */
     for (g_short_err = ioErr; ; g_short_err = noErr) {
         lose_one();
-        g_short = 4;
+        g_short = 1;
         g_short_writes = 1;
         g_then_full = 1;
         CLOG_ERR("lost");
         g_then_full = 0;
         g_write_err = noErr;
         CLOG_ERR("kept");
-        check(file_is(FIRST "[   \r" LOST2 KEPT),
+        check(file_is(FIRST "[\r" LOST2 KEPT),
               "a cut report is repeated on a new line, with the count");
         if (g_short_err == noErr)
             break;
@@ -329,6 +345,11 @@ static void test_errors(void)
     refused("init fails when the file cannot be opened");
     g_open_err = noErr;
 
+    g_info_err = ioErr;
+    refused("init fails when the file's type cannot be read");
+    check(file_is("old log\r"), "and leaves the file alone");
+    g_info_err = noErr;
+
     g_eof_err = ioErr;
     refused("init fails when the file cannot be emptied");
     g_eof_err = noErr;
@@ -369,11 +390,11 @@ static void test_errors(void)
        write counts whether or not it comes with an error. */
     for (g_short_err = ioErr; ; g_short_err = noErr) {
         g_len = 0;
-        g_short = 4;
+        g_short = 1;
         CLOG_ERR("cut");
         g_short = 0;
         CLOG_ERR("kept");
-        check(file_is("[   \r[       0][WRN] clog: lines lost: 1\r"
+        check(file_is("[\r[       0][WRN] clog: lines lost: 1\r"
                       "[       0][ERR] kept\r"),
               "short write is reported on a new line");
         if (g_short_err == noErr)
@@ -628,6 +649,10 @@ int main(void)
     g_len = 0;
     CLOG_ERR("%s", big);
     check(g_len == 384 && g_file[383] == '\r', "long line cut to the buffer");
+    big[368] = '\0';            /* 383 characters fit, and no more */
+    g_len = 0;
+    CLOG_ERR("%s", big);
+    check(g_len == 384 && g_file[383] == '\r', "and at exactly one too many");
 
     clog_shutdown();
 
