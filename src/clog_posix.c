@@ -1,7 +1,6 @@
 /* clog_posix.c — POSIX: stdio to stderr or a file, ms from gettimeofday() */
 
-/* For vsnprintf, gettimeofday and fsync on old C libraries.  Darwin declares
-   them anyway, and asking for a standard there hides fsync. */
+/* For vsnprintf, gettimeofday, fsync on old libraries; on Darwin it hides fsync */
 #if !defined(__APPLE__) && !defined(_XOPEN_SOURCE)
 #define _XOPEN_SOURCE 600
 #endif
@@ -19,19 +18,18 @@ static struct {
     FILE              *fp;
 } clog_state;
 
-/* "\n" if a crash or a full disk cut the file's last line.  Only a file with
-   a length is opened to read it, so that no pipe or terminal can block. */
+/* "\n" if the last line was cut.  Only a file with a length is opened. */
 static const char *cut_line(FILE *fp, const char *path)
 {
     int last = '\n';
 
     /* some libraries open "a" at the start; glibc, at the end, needs no seek */
     if (fseek(fp, 0L, SEEK_END) == 0 &&  /* mull-ignore: cxx_replace_scalar_call_zr */
-        /* an empty file fails the seek below as well: this spares opening it,
-           or a terminal whose seek succeeds */
+        /* so that no pipe or terminal, whose seek succeeds, can block */
         ftell(fp) > 0) {  /* mull-ignore: cxx_gt_to_ge,cxx_replace_scalar_call_nz */
         FILE *in = fopen(path, "r");
 
+        last = 0;       /* mull-ignore: cxx_assign_const, unread: as cut */
         if (in != NULL) {
             if (fseek(in, -1L, SEEK_END) == 0)
                 last = getc(in);

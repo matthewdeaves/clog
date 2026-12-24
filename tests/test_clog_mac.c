@@ -315,12 +315,14 @@ static void test_lost_report(void)
     clog_shutdown();
 }
 
+#define STAMP "a stamp of thirty-one chars ok."
+
 /* ticks * 50 must not overflow (16.6 days, with the Mac's 32-bit long).
    The host's long may be wider, so scale the case to it. */
 static void test_long_uptime(void)
 {
     unsigned long k = ULONG_MAX / 150 + 1;   /* 3k ticks is 50k ms */
-    char want[80];
+    char want[96];
     int i;
 
     check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init for uptime");
@@ -330,7 +332,9 @@ static void test_long_uptime(void)
     (void)sprintf(want, "[%8lu][ERR] late\r", 50 * k + 33);
     check(strcmp(g_file, want) == 0, "timestamp past the overflow point");
 
-    /* the longest report: it must fit its buffer, or it brings strange bytes */
+    /* the longest report, under a stamp of the full 31 characters: it must fit
+       its buffer, or it brings strange bytes */
+    clog_set_stamp(STAMP "cut");
     g_len = 0;
     g_short = 1;
     g_short_writes = 1;
@@ -341,7 +345,9 @@ static void test_long_uptime(void)
     g_write_err = noErr;
     clog_shutdown();
     g_file[g_len] = '\0';
-    (void)sprintf(want, "[\r[%8lu][WRN] clog: lines lost: 12\r", 50 * k + 33);
+    (void)sprintf(want, "a\r" STAMP "[%8lu][WRN] clog: lines lost: 12\r",
+                  50 * k + 33);
+    clog_set_stamp(NULL);
     check(strcmp(g_file, want) == 0, "a late report of many lines is whole");
 }
 

@@ -4,7 +4,8 @@ A tiny logging library for old Macs and new computers.
 
 One header, C89, and no memory allocated by clog itself. The same four log
 macros, `CLOG_ERR`, `CLOG_WARN`, `CLOG_INFO` and `CLOG_DEBUG`, work on a 1987 Mac
-SE, a Power Mac, Linux and macOS; they need C99 or GNU variadic macros.
+SE, a Power Mac, Linux and macOS; they need C99 or GNU variadic macros (GCC 2.95 has them in
+its default GNU mode, not with `-std=c89`).
 [clog.h](include/clog.h) is the reference.
 
 Here and in the other pages, "Classic Mac" means a build made with Retro68, for
@@ -48,7 +49,9 @@ of about 17. The line ending is added for you, and anything logged before
 
 You can also send each line to a function of your own (the network sink), to
 read a Mac's log over the network. [docs/usage.md](docs/usage.md) covers that,
-finding and opening the log on a Mac, flushing, appending and release builds.
+finding and opening the log on a Mac, flushing, appending, release builds,
+sorting the logs of several machines together and keeping what led up to an
+error.
 
 ## Add it to your project
 
@@ -58,7 +61,7 @@ With CMake:
 include(FetchContent)
 FetchContent_Declare(clog
     GIT_REPOSITORY https://github.com/matthewdeaves/clog.git
-    GIT_TAG        v1.6.1
+    GIT_TAG        v1.7.0
     GIT_SHALLOW    TRUE
 )
 set(CLOG_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -85,12 +88,6 @@ mkdir -p build && cd build && cmake .. && cmake --build . && ctest --output-on-f
 
 For old Macs, see [building for Classic Mac](docs/usage.md#building-for-classic-mac).
 
-CI builds and tests on Ubuntu and macOS with their current compilers, and on
-Linux with GCC 2.95 and 3.3, and cross-compiles for 68k, PowerPC and Carbon with
-Retro68. It does not run the Classic Mac builds, on a Mac or an emulator, or
-build with Apple's own GCC. GCC 2.95 takes the `CLOG_` macros only in its
-default GNU mode, not with `-std=c89`.
-
 ## Good to know
 
 - Log from your main loop, never from interrupt code.
@@ -98,6 +95,9 @@ default GNU mode, not with `-std=c89`.
   prevents that.
 - On a Classic Mac every line written is a File Manager call, so think about
   [release builds](docs/usage.md#release-builds).
+- On a 68000 a log call costs about 0.8 ms for plain text, 2.5 ms with a `%ld`
+  and 0.03 ms below the level, before the disk (simulated:
+  [figures](tests/cycles.txt)); a level compiled out costs nothing.
 
 ## Used by
 

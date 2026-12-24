@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
-    project(clog VERSION 1.6.1 LANGUAGES C)
+    project(clog VERSION 1.7.0 LANGUAGES C)
 else()
     enable_language(C)          # the project adding clog may be C++ only
 endif()
@@ -107,6 +107,10 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
     set(wrong ${CMAKE_CURRENT_BINARY_DIR}/wrong.c)
     file(WRITE ${wrong}
          "#include \"clog.h\"\nvoid f(void) { CLOG_ERR(\"%d\", \"x\"); }\n")
+    # clog.h quiets -Wvariadic-macros for itself only: after it, a variadic
+    # macro of the caller's must still be named
+    set(after ${CMAKE_CURRENT_BINARY_DIR}/after.c)
+    file(WRITE ${after} "#include \"clog.h\"\n#define AFTER(...) __VA_ARGS__\n")
     set(strict -pedantic-errors -Wall -Wextra -Werror -Wvariadic-macros
         -I${CMAKE_CURRENT_SOURCE_DIR}/include)
     foreach(name gcc clang)
@@ -133,6 +137,10 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
                  COMMAND ${cc} -std=c89 ${strict} -fsyntax-only ${wrong})
         set_tests_properties(test_header_${name}_format PROPERTIES
                              PASS_REGULAR_EXPRESSION "error=format|Wformat")
+        add_test(NAME test_header_${name}_after
+                 COMMAND ${cc} -std=c89 ${strict} -fsyntax-only ${after})
+        set_tests_properties(test_header_${name}_after PROPERTIES
+                             PASS_REGULAR_EXPRESSION "variadic")
         if(cxx)
             # without extern "C" this does not link; the second test runs it
             set(program ${CMAKE_CURRENT_BINARY_DIR}/header_${name}_cpp)
@@ -181,6 +189,15 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
     endforeach()
 endif()
 
+# The cost of a log call on a 68000, where a GameKit checkout is at hand
+set(GAMEKIT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../gamekit" CACHE PATH
+    "A GameKit checkout, for its 68000 simulator")
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR AND CLOG_BUILD_TESTS
+   AND CMAKE_SYSTEM_NAME STREQUAL "Retro68"
+   AND EXISTS ${GAMEKIT_DIR}/tools/sim68k/sim.c)
+    include(tests/cycles.cmake)
+endif()
+
 # cmake --build <dir> --target health: the 600 lines, function sizes (lizard),
 # dead code and other findings (cppcheck, clang-tidy, shellcheck) and clones of
 # 10 lines or more (jscpd).  Only when clog is the project, so that the name is
@@ -201,6 +218,7 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR
     endforeach()
     add_custom_target(health
         COMMAND ${CMAKE_COMMAND} -P tools/line_limit.cmake
+        COMMAND ${CMAKE_COMMAND} -P tools/unused.cmake
         COMMAND lizard -C 15 -L 60 -a 7 --warnings_only src include
         COMMAND cppcheck --quiet --error-exitcode=1 --enable=unusedFunction
                 --check-level=exhaustive --suppress=staticFunction
