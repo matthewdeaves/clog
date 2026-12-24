@@ -8,5 +8,6 @@
   <suppress><id>unusedFunction</id><symbolName>clog_set_append</symbolName></suppress>
   <suppress><id>unusedFunction</id><symbolName>clog_set_flush</symbolName></suppress>
   <suppress><id>unusedFunction</id><symbolName>clog_set_network_sink</symbolName></suppress>
+  <suppress><id>unusedFunction</id><symbolName>clog_set_stamp</symbolName></suppress>
   <suppress><id>unusedFunction</id><symbolName>clog_write</symbolName></suppress>
 </suppressions>

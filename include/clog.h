@@ -28,7 +28,8 @@ typedef enum {
 /* Returns 0, or -1 if the file cannot be opened or set up: check, as then every
  * log call does nothing.  An open log is shut down first, even when app_name
  * is NULL (-1).  The last run's file is replaced unless clog_set_append(1):
- * then a run starts with the mark "--- new run: <app_name> ---".
+ * then a run starts with the mark "--- new run: <app_name> ---" on its own line
+ * (after an empty one if a POSIX file may be written but not read).
  * The Classic Mac default is "<app_name> Log" (name cut to 27); an existing
  * file not of type TEXT is refused. */
 int         clog_init(const char *app_name, ClogLevel level);
@@ -56,11 +57,16 @@ int         clog_set_level(ClogLevel level);
 typedef void (*ClogNetworkSink)(const char *msg, int len, void *user_data);
 void        clog_set_network_sink(ClogNetworkSink fn, void *user_data);
 
+/* Text before each line but the run mark, say a shared time and the machine's
+ * name, to sort several logs together: at most 31 characters.  It is read at
+ * every line, so keep it valid; change it as you like.  NULL removes it. */
+void        clog_set_stamp(const char *stamp);
+
 /* NOT interrupt-safe: never call this, or a CLOG_ macro, from a MacTCP ASR or
  * an Open Transport notifier (which run at interrupt time).  Set a flag there
  * and log from the main loop.  Single thread only.  A call before clog_init is
- * dropped.  The line ending is added.  A line, prefix (usually 16 characters)
- * included, is cut without any mark at 255 (POSIX) or 383 (Classic Mac).
+ * dropped.  The line ending is added.  A line, stamp and prefix
+ * (usually 16 characters) included, is cut without any mark at 255 (POSIX) or 383 (Classic Mac).
  * A line whose write (full disk) or requested flush fails is counted as lost,
  * though it may still reach the file; a later "clog: lines lost: N" line says
  * how many.  On POSIX without flushing, stdio buffers, so N can be low. */

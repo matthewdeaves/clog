@@ -23,6 +23,8 @@ static struct {
     void             *net_sink_data;
 } clog_cfg;
 
+static const char *clog_stamp = "";     /* before each line */
+
 /* How far a put line must get: handed over, known to have left the library's
    buffer, or on disk */
 enum { CLOG_PUT_PLAIN, CLOG_PUT_CHECK, CLOG_PUT_DISK };
@@ -73,6 +75,11 @@ int clog_set_flush(int mode)
     return 0;
 }
 
+void clog_set_stamp(const char *stamp)
+{
+    clog_stamp = stamp != NULL ? stamp : "";
+}
+
 void clog_set_network_sink(ClogNetworkSink fn, void *user_data)
 {
     clog_cfg.net_sink = fn;
@@ -85,13 +92,14 @@ void clog_set_network_sink(ClogNetworkSink fn, void *user_data)
    that shuts the log down is still reading the line's. */
 static void clog_report_lost(unsigned long ms)
 {
-    /* the longest: 20 digits of a long, 11 characters of an int, the NUL */
-    char line[sizeof(CLOG_EOL "[" CLOG_LOST CLOG_EOL) + 20 + 11];
+    /* the longest: stamp, 20 digits of a long, 11 of an int, the NUL */
+    char line[sizeof(CLOG_EOL "[" CLOG_LOST CLOG_EOL) + 31 + 20 + 11];
     int len;
 
     len = snprintf(line, sizeof(line),
-                   "%s[%8lu" CLOG_LOST "%d" CLOG_EOL,
-                   clog_cfg.torn ? CLOG_EOL : "", ms, clog_cfg.lost);
+                   "%s%.31s[%8lu" CLOG_LOST "%d" CLOG_EOL,
+                   clog_cfg.torn ? CLOG_EOL : "", clog_stamp,
+                   ms, clog_cfg.lost);
     if (clog_port_put(line, len, CLOG_PUT_CHECK) == 0)
         clog_cfg.lost = clog_cfg.torn = 0;
 }
@@ -144,8 +152,8 @@ void clog_write(ClogLevel level, const char *fmt, ...)
     in_write = 1;
     ms = clog_port_ms();
 
-    /* the prefix is at most 28 characters, so it always fits */
-    len = snprintf(buf, sizeof(buf), "[%8lu][%s] ", ms,
+    /* the prefix is at most 59 characters, so it always fits */
+    len = snprintf(buf, sizeof(buf), "%.31s[%8lu][%s] ", clog_stamp, ms,
                    tags[(unsigned)level <= CLOG_LVL_DEBUG ? level : 0]);
     va_start(ap, fmt);
     room = (int)sizeof(buf) - len;

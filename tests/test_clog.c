@@ -586,6 +586,40 @@ static void test_network_sink(void)
     remove("test_sink.log");
 }
 
+/* The caller's text before each line, read anew at every one */
+static void test_stamp(void)
+{
+    static char stamp[40] = "day 1 Pear ";
+    char buf[2048];
+
+    clog_set_file("test_stamp.log");
+    clog_set_network_sink(test_sink, NULL);
+    clog_set_stamp(stamp);
+    clog_init("TestApp", CLOG_LVL_INFO);
+    clock_back = 100;
+    CLOG_ERR("one");
+    check(strcmp(sink_buf, "day 1 Pear [       0][ERR] one") == 0,
+          "the sink gets the stamp");
+    clog_set_network_sink(NULL, NULL);
+    strcpy(stamp, "0123456789012345678901234567890 cut");
+    fwrite_fails = 1;
+    CLOG_ERR("lost");
+    CLOG_ERR("two");
+    clog_set_stamp(NULL);
+    CLOG_ERR("three");
+    clock_back = 0;
+    clog_shutdown();
+
+    read_file("test_stamp.log", buf, (int)sizeof(buf));
+    check(strcmp(buf, "day 1 Pear [       0][ERR] one\n"
+                 "\n0123456789012345678901234567890"
+                 "[       0][WRN] clog: lines lost: 1\n"
+                 "0123456789012345678901234567890[       0][ERR] two\n"
+                 "[       0][ERR] three\n") == 0,
+          "lines and reports carry the stamp, cut at 31, until NULL");
+    remove("test_stamp.log");
+}
+
 static void test_runtime_level_change(void)
 {
     char buf[2048];
@@ -788,8 +822,8 @@ static void test_lost_at_end(void)
         check(strcmp(err, MISSING) == 0, "a full disk at the end shows too");
     }
 }
-/* clog_init in append mode over a file holding before */
-static int appends(const char *before, const char *after)
+/* clog_init in append mode over a file holding before, with these rights */
+static int appends(const char *before, const char *after, mode_t rights)
 {
     char buf[2048];
     FILE *f = fopen("append_end.log", "w");
@@ -798,11 +832,13 @@ static int appends(const char *before, const char *after)
         return 0;
     fputs(before, f);
     fclose(f);
+    chmod("append_end.log", rights);
     clog_set_file("append_end.log");
     clog_set_append(1);
     clog_init("TestApp", CLOG_LVL_INFO);
     clog_shutdown();
     clog_set_append(0);
+    chmod("append_end.log", 0600);
     read_file("append_end.log", buf, (int)sizeof(buf));
     remove("append_end.log");
     return strcmp(buf, after) == 0;
@@ -812,14 +848,17 @@ static void test_append_line_ends(void)
 {
     int fds = open_fds();
 
-    check(appends("", "--- new run: TestApp ---\n"),
+    check(appends("", "--- new run: TestApp ---\n", 0600),
           "an empty file gets no empty line");
-    check(appends("whole\n", "whole\n--- new run: TestApp ---\n"),
+    check(appends("whole\n", "whole\n--- new run: TestApp ---\n", 0600),
           "nor does a file that ends a line");
-    check(appends("cut li", "cut li\n--- new run: TestApp ---\n"),
+    check(appends("cut li", "cut li\n--- new run: TestApp ---\n", 0600),
           "a cut last line is ended before the mark");
-    check(appends("x", "x\n--- new run: TestApp ---\n"),
+    check(appends("x", "x\n--- new run: TestApp ---\n", 0600),
           "even a line of one character");
+    /* root reads it all the same, and sees the cut */
+    check(appends("cut li", "cut li\n--- new run: TestApp ---\n", 0200),
+          "a log that cannot be read is not glued to");
     check(open_fds() == fds, "reading the last line leaves nothing open");
 }
 
@@ -1064,6 +1103,7 @@ int main(void)
     test_clock_set_back();
     test_sink_reentry();
     test_network_sink();
+    test_stamp();
     test_runtime_level_change();
     test_reinit_and_null();
     test_unwritable();
