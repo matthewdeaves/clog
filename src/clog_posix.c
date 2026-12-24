@@ -7,7 +7,6 @@
 #endif
 
 #include "clog_common.h"
-
 #include <errno.h>
 #include <unistd.h>
 #include <sys/time.h>
@@ -68,10 +67,11 @@ int clog_init(const char *app_name, ClogLevel level)
     return 0;
 }
 
-/* Say how many lines were lost.  After a failed write it starts a new line:
-   stdio cannot say whether part of one got out, so it may be an empty one. */
+/* Say how many lines were lost: on a new line, as part of one may have got out,
+   and after clearerr, without which macOS lets nothing more be written. */
 static void report_lost(unsigned long ms)
 {
+    clearerr(clog_state.fp);
     if (fprintf(clog_state.fp, "%s" CLOG_LOST_LINE "\n",
                 clog_cfg.torn ? "\n" : "", ms, clog_cfg.lost) >= 0 &&
         fflush(clog_state.fp) == 0) {
