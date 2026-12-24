@@ -4,9 +4,10 @@ A tiny logging library for old Macs and new computers.
 
 One header, C89, and no memory allocated by clog itself. The same four log
 macros, `CLOG_ERR`, `CLOG_WARN`, `CLOG_INFO` and `CLOG_DEBUG`, work on a 1987 Mac
-SE, a Power Mac, Linux and macOS; they need C99 or GNU variadic macros (GCC 2.95 has them in
-its default GNU mode, not with `-std=c89`).
-[clog.h](include/clog.h) is the reference.
+SE, a Power Mac, Linux and macOS; they need C99 or GNU variadic macros (GCC 2.95
+has them in its default GNU mode, not with `-std=c89`).
+[Add it to your project](#add-it-to-your-project); [clog.h](include/clog.h) is the
+reference.
 
 Here and in the other pages, "Classic Mac" means a build made with Retro68, for
 68k, PowerPC or Carbon. A Carbon build is one even when it runs on Mac OS X.

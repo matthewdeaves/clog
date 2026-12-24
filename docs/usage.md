@@ -86,7 +86,7 @@ LC_ALL=C tr '\r' '\n' < "MyApp Log"
 ```
 
 The levels appear as `ERR`, `WRN`, `INF` and `DBG`, so to find warnings, use
-`grep -F '[WRN]'`.
+`LC_ALL=C grep -F '[WRN]'`.
 
 `[WRN] clog: lines lost: 3` means that lines before it could not be written, usually
 because the disk was full, though a line counted as lost may still be in the file,
@@ -170,7 +170,7 @@ Put the time first, both at a fixed width, and the logs sort into one:
 
 ```bash
 LC_ALL=C tr '\r' '\n' < "PearX Log" > pearx.log   # for a file from a Classic Mac
-sort -s -k1,1 pearx.log office.log
+LC_ALL=C sort -s -k1,1 pearx.log office.log
 ```
 
 `-s` keeps each log's own order for lines with the same time. The run

@@ -21,12 +21,12 @@ typedef enum {
 #define CLOG_FLUSH_ALL    1  /* Flush to disk after every write */
 #define CLOG_FLUSH_ERRORS 2  /* Flush to disk for ERR and WARN only */
 
-/* Returns 0, or -1 if the file cannot be opened or set up: check, as every log
- * call then does nothing.  An open log is shut down first, even if app_name is
- * NULL (-1).  The last file is replaced; clog_set_append(1) adds a run mark.
+/* Returns 0, or -1 if the file cannot be opened or set up: check, as log calls
+ * then do nothing.  Shuts down an open log first, even if app_name is NULL (-1).
+ * Replaces the last log; clog_set_append(1) keeps it and adds a run mark.
  * Classic Mac: default "<app_name> Log"; a file not TEXT is refused. */
 int         clog_init(const char *app_name, ClogLevel level);
-/* Retries the lost-line report; stderr tells of a failing POSIX file */
+/* Closes the file (call before you quit); stderr tells of lines still lost */
 void        clog_shutdown(void);
 
 /* Call before clog_init: afterwards they return -1, as does clog_set_flush for
