@@ -33,23 +33,16 @@ static volatile int clog_in_write;
     (clog_cfg.flush_mode == CLOG_FLUSH_ALL ||                               \
      (clog_cfg.flush_mode == CLOG_FLUSH_ERRORS && (level) <= CLOG_LVL_WARN))
 
+/* The three-letter tag in a line */
+#define CLOG_TAG(level)                                                     \
+    ((level) == CLOG_LVL_ERR  ? "ERR" : (level) == CLOG_LVL_WARN ? "WRN" :  \
+     (level) == CLOG_LVL_INFO ? "INF" : (level) == CLOG_LVL_DBG  ? "DBG" : "???")
+
 /* Written to the file by clog_init in append mode, between runs */
 #define CLOG_RUN_MARK "--- new run: %.31s ---"
 
 /* Written before the next line once writing works again */
 #define CLOG_LOST_LINE "[%8lu][WRN] clog: lines lost: %d"
-
-/* The three-letter tag in a line */
-static const char *clog_level_name(ClogLevel level)
-{
-    switch (level) {
-    case CLOG_LVL_ERR:  return "ERR";
-    case CLOG_LVL_WARN: return "WRN";
-    case CLOG_LVL_INFO: return "INF";
-    case CLOG_LVL_DBG:  return "DBG";
-    default:            return "???";
-    }
-}
 
 int clog_set_append(int enable)
 {
@@ -103,7 +96,7 @@ void clog_set_network_sink(ClogNetworkSink fn, void *user_data)
                                                                             \
         /* at most 28 characters, so it always fits */                      \
         msg_len = snprintf(buf, size, "[%8lu][%s] ", ms,                    \
-                           clog_level_name(level));                         \
+                           CLOG_TAG(level));                         \
         avail = (size) - msg_len;                                           \
         va_start(ap, fmt);                                                  \
         body_len = vsnprintf(buf + msg_len, (size_t)avail, fmt, ap);        \
