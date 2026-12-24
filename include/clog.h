@@ -22,8 +22,8 @@ typedef enum {
 #define CLOG_FLUSH_ERRORS 2  /* Flush to disk for ERR and WARN only */
 
 /* Drops lines less severe than level.  Returns 0, or -1 if the file cannot be
- * opened or set up: check, as log calls then do nothing.  Shuts down an open log
- * first, even if app_name is NULL (-1).  Replaces the last log.
+ * opened or set up: check, as log calls then do nothing.  Shuts down an open
+ * log first, even if app_name is NULL (-1).  Replaces the last log.
  * Classic Mac: default "<app_name> Log"; a file not TEXT is refused. */
 int         clog_init(const char *app_name, ClogLevel level);
 /* Closes the file: call before you quit.  On POSIX, stderr says if its end may
