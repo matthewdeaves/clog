@@ -71,13 +71,15 @@ Classic Mac it flushes the default volume only, names the default log after
 `app_name` alone (so `clog_init` returns -1 if your application file has that
 name), and returns 0 for a locked file, then logs nothing.
 
-Have a local copy? Use `add_subdirectory(path/to/clog)` in place of the
-`FetchContent` lines. Without CMake, compile `src/clog_posix.c` (on a Classic Mac
+Have a local copy? Use `add_subdirectory(path/to/clog)` in place of
+`include(FetchContent)`, `FetchContent_Declare` and
+`FetchContent_MakeAvailable`. Without CMake, compile `src/clog_posix.c` (on a Classic Mac
 or Carbon, `src/clog_mac.c`) with your program and add `-Iinclude`.
 
 ## Build it yourself
 
-You need a C compiler and CMake. This builds `libclog.a` and runs the tests on
+You need CMake and GCC or Clang (a C++ compiler only for one half of the header
+test). This builds `libclog.a` and runs the tests on
 Linux or macOS:
 
 ```bash

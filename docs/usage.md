@@ -61,13 +61,14 @@ Launching your program again replaces the last log. To keep earlier runs, call
 `clog_set_append(1)` before `clog_init`; each run then starts with a line like
 `--- new run: MyApp ---`.
 
-On a Mac the file has type `TEXT`, creator `CLog` and Mac line endings. No
+A Classic Mac or Carbon build writes a file of type `TEXT`, creator `CLog`, whose
+lines end with a carriage return; on Linux and macOS they end with a newline. No
 application owns that creator, so double-clicking may not open it: drag it onto
 SimpleText, or use Open in any editor. SimpleText stops at 32 KB, so use
 another editor for a long log.
 
-Lines end with a Mac's carriage return. To read a copied log on Linux or macOS,
-change them to newlines:
+To read a log copied from such a Mac on Linux or macOS, change the carriage
+returns to newlines:
 
 ```bash
 tr '\r' '\n' < "MyApp Log"
@@ -121,7 +122,9 @@ The rules for the network sink are in `clog.h`.
 ## Memory
 
 No heap. The only sizeable static is the line buffer: 256 bytes on POSIX, 384 on
-a Classic Mac.
+a Classic Mac. On a 68000, clog's own functions use under 300 bytes of stack for
+a log call; the C library's `vsnprintf`, which formats the line, and your network
+sink need more.
 
 ## Building for Classic Mac
 
