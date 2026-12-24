@@ -1,0 +1,3 @@
+# What `cmake --build b --target mutants` changes: see tools/mutants.cmake
+mutators: [cxx_all, cxx_logical]
+excludePaths: [tests/]
