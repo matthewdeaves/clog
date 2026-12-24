@@ -69,7 +69,7 @@ void        clog_set_network_sink(ClogNetworkSink fn, void *user_data);
  * A line, prefix included, is cut without any mark at 255 characters (POSIX)
  * or 383 (Classic Mac); the prefix is usually 16 of them.
  * A line whose write (full disk) or requested flush fails is counted as lost,
- * though after a failed flush it may be in the file after all; a later
+ * though some or all of it may still reach the file; a later
  * "clog: lines lost: N" line says how many.  On POSIX without flushing, stdio
  * buffers lines, so the count can be low. */
 void        clog_write(ClogLevel level, const char *fmt, ...)
