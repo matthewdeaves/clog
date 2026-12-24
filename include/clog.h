@@ -10,12 +10,7 @@
  *   CLOG_INFO("Connected to %s", peer_name);
  *   clog_shutdown();
  *
- * NOT interrupt-safe. Never call from ASR, OT notifier,
- * or any interrupt context. Set a flag, log from main loop.
- *
- * Memory footprint (static, zero heap allocation):
- *   State struct ~50 bytes + format buffer (256B POSIX, 384B Mac)
- *   Total: ~310 bytes POSIX, ~440 bytes Classic Mac
+ * Call from one thread, and never from interrupt code (see clog_write).
  *
  * Compile-time control:
  *   -DCLOG_STRIP          Remove all logging (zero overhead)
@@ -42,25 +37,42 @@ typedef enum {
 #define CLOG_FLUSH_ALL    1  /* Flush to disk after every write */
 #define CLOG_FLUSH_ERRORS 2  /* Flush to disk for ERR and WARN only */
 
-/* Lifecycle */
+/* Lifecycle.
+ * clog_init returns 0, or -1 if the file cannot be opened: check it, because
+ * after -1 every log call does nothing.  It replaces the last run's file
+ * unless clog_set_append(1) was called.  app_name (cut to 31 characters) is
+ * the default file name on a Classic Mac, where init also refuses to open an
+ * existing file that is not type TEXT: an application called app_name in the
+ * same folder needs another log name from clog_set_file. */
 int         clog_init(const char *app_name, ClogLevel level);
 void        clog_shutdown(void);
 
-/* Output control (call before clog_init, or ignored).
- * clog_set_file: pointer must remain valid through clog_init and any
- * subsequent re-init (the pointer persists across shutdown). */
+/* Output control: call before clog_init; afterwards they return -1 and do
+ * nothing.  clog_set_file keeps the pointer, not a copy, so the string must
+ * stay valid for every later clog_init (settings survive clog_shutdown). */
 int         clog_set_file(const char *filename);
 int         clog_set_append(int enable);
 int         clog_set_flush(int mode);
 
-/* Runtime level control */
+/* Change the level while running.  Call after clog_init, which sets the
+ * level from its own argument and so discards an earlier call. */
 void        clog_set_level(ClogLevel level);
 
-/* Network sink — callback receives each formatted log line */
+/* Network sink: fn gets each line, with no line ending, before it is written
+ * to the file.  msg is NUL-terminated, len long, and valid only during the
+ * call.  Log calls made inside fn are dropped.  fn may call clog_shutdown
+ * (the line is then not written) or clog_init. */
 typedef void (*ClogNetworkSink)(const char *msg, int len, void *user_data);
 void        clog_set_network_sink(ClogNetworkSink fn, void *user_data);
 
-/* Logging */
+/* Logging.
+ * NOT interrupt-safe: never call this, or a CLOG_ macro, from a MacTCP ASR
+ * or an Open Transport notifier (the functions the network code calls back at
+ * interrupt time).  Set a flag there and log from the main loop.
+ * Single thread only.
+ * A line, prefix included, is cut without any mark at 255 characters (POSIX)
+ * or 383 (Classic Mac); the prefix is usually 16 of them.
+ * Write errors are not reported: on a full disk, lines are lost. */
 #if defined(__GNUC__)
 void        clog_write(ClogLevel level, const char *fmt, ...)
                 __attribute__((format(printf, 2, 3)));
@@ -68,7 +80,7 @@ void        clog_write(ClogLevel level, const char *fmt, ...)
 void        clog_write(ClogLevel level, const char *fmt, ...);
 #endif
 
-/* Utility */
+/* The three-letter tag used in a line: "ERR", "WRN", "INF" or "DBG" */
 const char *clog_level_name(ClogLevel level);
 
 /*
@@ -77,8 +89,10 @@ const char *clog_level_name(ClogLevel level);
  * CLOG_STRIP        — all macros expand to ((void)0)
  * CLOG_MIN_LEVEL=N  — macros for levels > N expand to ((void)0)
  * CLOG_STRIP takes precedence over CLOG_MIN_LEVEL.
+ * CLOG_DEBUG logs at level CLOG_LVL_DBG.
  */
 
+/* The macros are variadic, which C89 lacks: quiet the -pedantic warning */
 #if defined(__GNUC__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wvariadic-macros"
