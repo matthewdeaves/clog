@@ -1,20 +1,15 @@
-/*
- * clog_posix.c — POSIX implementation (stdio)
- *
- * Output: fprintf to stderr (default) or file
- * Timestamp: gettimeofday() delta from init
- */
+/* clog_posix.c — POSIX: stdio output to stderr or a file, gettimeofday()
+   timestamps in ms from clog_init */
 
-/* POSIX feature test for vsnprintf and gettimeofday.  Darwin declares both
-   anyway, and asking for POSIX there hides fsync. */
-#ifndef __APPLE__
-#define _POSIX_C_SOURCE 200112L
+/* For vsnprintf, gettimeofday and fsync, on old C libraries too.  Darwin
+   declares them anyway, and asking for a standard there hides fsync. */
+#if !defined(__APPLE__) && !defined(_XOPEN_SOURCE)
+#define _XOPEN_SOURCE 600
 #endif
 
 #include "clog_common.h"
 
-#include <stdarg.h>
-#include <stdio.h>
+#include <errno.h>
 #include <unistd.h>
 #include <sys/time.h>
 
@@ -23,6 +18,7 @@
 static struct {
     struct timeval     start_time;
     FILE              *fp;
+    int                torn;            /* a lost line may be partly written */
 } clog_state;
 
 int clog_init(const char *app_name, ClogLevel level)
@@ -54,6 +50,7 @@ int clog_init(const char *app_name, ClogLevel level)
     }
 
     clog_cfg.lost = 0;
+    clog_state.torn = 0;
     clog_cfg.initialized = 1;
     return 0;
 }
@@ -70,18 +67,26 @@ void clog_shutdown(void)
     clog_cfg.initialized = 0;
 }
 
-/* Say how many lines were lost; keep the count if that fails too */
+/* Say how many lines were lost; keep the count if that fails too.  After
+   a failed write the report starts a new line: stdio cannot say whether part
+   of one got out, so there may be an empty line instead. */
 static void report_lost(unsigned long ms)
 {
-    if (fprintf(clog_state.fp, CLOG_LOST_LINE "\n", ms, clog_cfg.lost) >= 0 &&
-        fflush(clog_state.fp) == 0)
+    if (fprintf(clog_state.fp, "%s" CLOG_LOST_LINE "\n",
+                clog_state.torn ? "\n" : "", ms, clog_cfg.lost) >= 0 &&
+        fflush(clog_state.fp) == 0) {
         clog_cfg.lost = 0;
+        clog_state.torn = 0;
+    } else {
+        clog_state.torn = 1;
+    }
 }
 
 void clog_write(ClogLevel level, const char *fmt, ...)
 {
     static char buf[CLOG_BUF_SIZE];
     struct timeval now;
+    long sec_delta, usec_delta;
     unsigned long ms;
     int msg_len;
     int failed;
@@ -92,18 +97,15 @@ void clog_write(ClogLevel level, const char *fmt, ...)
     clog_in_write = 1;
 
     gettimeofday(&now, NULL);
-    {
-        long sec_delta = now.tv_sec - clog_state.start_time.tv_sec;
-        long usec_delta = now.tv_usec - clog_state.start_time.tv_usec;
-        if (usec_delta < 0) {
-            sec_delta -= 1;
-            usec_delta += 1000000;
-        }
-        ms = (unsigned long)sec_delta * 1000
-           + (unsigned long)usec_delta / 1000;
-        if (sec_delta < 0)          /* the clock was set back */
-            ms = 0;
+    sec_delta = now.tv_sec - clog_state.start_time.tv_sec;
+    usec_delta = now.tv_usec - clog_state.start_time.tv_usec;
+    if (usec_delta < 0) {
+        sec_delta -= 1;
+        usec_delta += 1000000;
     }
+    ms = (unsigned long)sec_delta * 1000 + (unsigned long)usec_delta / 1000;
+    if (sec_delta < 0)          /* the clock was set back */
+        ms = 0;
 
     CLOG_FORMAT_LINE(buf, CLOG_BUF_SIZE, ms, level, fmt, msg_len);
     /* the sink may have shut the log down */
@@ -114,18 +116,19 @@ void clog_write(ClogLevel level, const char *fmt, ...)
 
     if (clog_cfg.lost)
         report_lost(ms);
-    failed = fprintf(clog_state.fp, "%s\n", buf) < 0;
+    failed = 0;
+    if (fprintf(clog_state.fp, "%s\n", buf) < 0)
+        failed = clog_state.torn = 1;
 
-    /* fflush pushes stdio buffers to the kernel; fsync forces kernel
-     * buffers to disk.  Both are skipped in FLUSH_NONE mode for maximum
-     * throughput — stderr is unbuffered by default so it still appears
-     * promptly.  FLUSH_ERRORS only flushes for ERR/WARN. */
+    /* fflush empties stdio's buffer into the kernel; fsync puts the
+     * kernel's on disk */
     if (CLOG_WANTS_FLUSH(level)) {
         if (fflush(clog_state.fp) != 0)
+            failed = clog_state.torn = 1;
+        /* a pipe or a terminal cannot be synced: that loses nothing */
+        if (clog_state.fp != stderr && fsync(fileno(clog_state.fp)) != 0 &&
+            errno != EINVAL && errno != ENOTSUP)
             failed = 1;
-        if (clog_state.fp != stderr) {
-            fsync(fileno(clog_state.fp));
-        }
     }
 
     if (failed)

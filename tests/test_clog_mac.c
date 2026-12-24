@@ -21,6 +21,8 @@ static int g_writes, g_flushes, g_open, g_vol_flushes;
 static unsigned char g_name[256];   /* last name created, a Pascal string */
 /* Errors the next calls return (noErr: none) */
 static OSErr g_create_err, g_open_err, g_write_err, g_seek_err, g_eof_err;
+static OSErr g_flush_err, g_vol_err;
+static int g_creates;
 /* A locked file opens, but read-only: writing and SetEOF fail */
 static int g_locked;
 /* While positive, a write takes only this many bytes and reports g_short_err */
@@ -34,6 +36,7 @@ OSErr Create(const unsigned char *n, short v, long c, long t)
 {
     (void)v; (void)c;
     memcpy(g_name, n, (size_t)n[0] + 1);
+    g_creates++;
     if (g_create_err) return g_create_err;
     if (g_exists) return dupFNErr;
     g_exists = 1;
@@ -82,9 +85,9 @@ OSErr SetEOF(short ref, long eof)
     return noErr;
 }
 OSErr FlushVol(const unsigned char *n, short v)
-{ (void)n; (void)v; g_vol_flushes++; return noErr; }
+{ (void)n; (void)v; g_vol_flushes++; return g_vol_err; }
 OSErr PBFlushFileSync(ParamBlockRec *pb)
-{ (void)pb; g_flushes++; return noErr; }
+{ (void)pb; g_flushes++; return g_flush_err; }
 OSErr FSWrite(short ref, long *count, const void *buf)
 {
     (void)ref;
@@ -325,6 +328,59 @@ static void test_file_names(void)
     clog_set_file(NULL);
 }
 
+/* A name over 255 characters must not be cut: that is another file */
+static void test_too_long_name(void)
+{
+    char name[257];
+    int creates = g_creates;
+
+    memset(name, 'n', 256);
+    name[256] = '\0';
+    existing_file('TEXT', "another log\r");
+    clog_set_file(name);
+    refused("init refuses a name over 255 characters");
+    check(g_creates == creates && file_is("another log\r"),
+          "and touches no file");
+    name[255] = '\0';
+    check(clog_init("MacTest", CLOG_LVL_WARN) == 0 && g_name[0] == 255,
+          "255 characters are passed on");
+    clog_shutdown();
+    clog_set_file(NULL);
+}
+
+/* A line that was written but not flushed counts as lost */
+static void flush_fails(OSErr *err, const char *name)
+{
+    g_len = 0;
+    *err = ioErr;
+    CLOG_ERR("one");
+    *err = noErr;
+    CLOG_ERR("two");
+    CLOG_ERR("three");
+    check(file_is("[       0][ERR] one\r[       0][WRN] clog: lines lost: 1\r"
+                  "[       0][ERR] two\r[       0][ERR] three\r"), name);
+}
+
+static void test_flush_errors(void)
+{
+    existing_file('TEXT', "");
+    clog_set_flush(CLOG_FLUSH_ALL);
+    clog_init("MacTest", CLOG_LVL_WARN);
+    flush_fails(&g_flush_err, "a failed file flush counts the line");
+    flush_fails(&g_vol_err, "a failed volume flush counts the line");
+
+    g_len = 0;
+    g_write_err = g_flush_err = ioErr;
+    CLOG_ERR("one");
+    g_write_err = g_flush_err = noErr;
+    CLOG_ERR("two");
+    check(file_is("[       0][WRN] clog: lines lost: 1\r"
+                  "[       0][ERR] two\r"),
+          "a line that fails twice counts once");
+    clog_shutdown();
+    clog_set_flush(CLOG_FLUSH_NONE);
+}
+
 static void test_reinit_and_null(void)
 {
     existing_file('TEXT', "");
@@ -371,5 +427,7 @@ int main(void)
     test_sink_shutdown();
     test_reinit_and_null();
     test_file_names();
+    test_too_long_name();
+    test_flush_errors();
     return failures ? 1 : 0;
 }

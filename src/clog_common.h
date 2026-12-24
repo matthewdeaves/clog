@@ -1,9 +1,6 @@
-/*
- * clog_common.h — private: settings, setters, level names and line building
- * shared by the two backends.  It defines public functions, so include it
- * from exactly one of them.  A header rather than a .c file, so that
- * builds which compile one backend by name keep working.
- */
+/* clog_common.h — private, shared by the backends.  It defines public
+   functions: include it from exactly one.  A header, so that builds which
+   compile one backend by name keep working. */
 
 #ifndef CLOG_COMMON_H
 #define CLOG_COMMON_H
@@ -42,6 +39,18 @@ static volatile int clog_in_write;
 /* Written before the next line once writing works again */
 #define CLOG_LOST_LINE "[%8lu][WRN] clog: lines lost: %d"
 
+/* The three-letter tag in a line */
+static const char *clog_level_name(ClogLevel level)
+{
+    switch (level) {
+    case CLOG_LVL_ERR:  return "ERR";
+    case CLOG_LVL_WARN: return "WRN";
+    case CLOG_LVL_INFO: return "INF";
+    case CLOG_LVL_DBG:  return "DBG";
+    default:            return "???";
+    }
+}
+
 int clog_set_append(int enable)
 {
     if (clog_cfg.initialized)
@@ -68,7 +77,8 @@ int clog_set_file(const char *filename)
 
 int clog_set_flush(int mode)
 {
-    if (clog_cfg.initialized)
+    if (clog_cfg.initialized ||
+        mode < CLOG_FLUSH_NONE || mode > CLOG_FLUSH_ERRORS)
         return -1;
     clog_cfg.flush_mode = mode;
     return 0;
@@ -78,17 +88,6 @@ void clog_set_network_sink(ClogNetworkSink fn, void *user_data)
 {
     clog_cfg.net_sink = fn;
     clog_cfg.net_sink_data = user_data;
-}
-
-const char *clog_level_name(ClogLevel level)
-{
-    switch (level) {
-    case CLOG_LVL_ERR:  return "ERR";
-    case CLOG_LVL_WARN: return "WRN";
-    case CLOG_LVL_INFO: return "INF";
-    case CLOG_LVL_DBG:  return "DBG";
-    default:            return "???";
-    }
 }
 
 /* Build "[      ms][LVL] message" in buf (size bytes), cut to fit, and hand it

@@ -1,17 +1,11 @@
-/*
- * clog_mac.c — Classic Mac implementation (File Manager)
- *
- * Output: File Manager (Create/FSOpen/FSWrite/FSClose)
- * Timestamp: TickCount() delta from init, converted to ms
- */
+/* clog_mac.c — Classic Mac and Carbon: File Manager output, TickCount()
+   timestamps in ms from clog_init */
 
 /* Retro68 newlib needs C99 visibility for vsnprintf */
 #define _ISOC99_SOURCE
 
 #include "clog_common.h"
 
-#include <stdarg.h>
-#include <stdio.h>
 #include <string.h>
 
 #include <Files.h>
@@ -89,9 +83,10 @@ int clog_init(const char *app_name, ClogLevel level)
         fname = default_name;
     }
 
-    /* Convert C string to Pascal string */
+    /* As a Pascal string.  A cut name could be another file's. */
+    if (strlen(fname) > 255)
+        return -1;
     len = (int)strlen(fname);
-    if (len > 255) len = 255;
     pname[0] = (unsigned char)len;
     memcpy(&pname[1], fname, (size_t)len);
 
@@ -158,6 +153,7 @@ void clog_write(ClogLevel level, const char *fmt, ...)
     unsigned long ticks;
     unsigned long ms;
     int msg_len;
+    int failed = 0;
     long count;
 
     if (CLOG_SKIP(level))
@@ -165,8 +161,7 @@ void clog_write(ClogLevel level, const char *fmt, ...)
 
     clog_in_write = 1;
 
-    /* TickCount is 1/60th second; ms = ticks * 50 / 3, split so that the
-       multiplication cannot overflow */
+    /* 1/60 s ticks: ms = ticks * 50 / 3, split so it cannot overflow */
     ticks = TickCount() - clog_state.start_ticks;
     ms = ticks / 3UL * 50UL + ticks % 3UL * 50UL / 3UL;
 
@@ -184,28 +179,30 @@ void clog_write(ClogLevel level, const char *fmt, ...)
     buf[msg_len] = '\r';
     msg_len += 1;
 
-    /* Write immediately (no buffering).
-     * SetFPos to EOF before each write — without this, MacTCP async I/O
-     * on PPC can interfere with the file mark, causing silent data loss. */
+    /* Seek to EOF before each write: on PPC, MacTCP async I/O can move the
+     * file mark, and data is then silently lost. */
     count = (long)msg_len;
     SetFPos(clog_state.ref_num, fsFromLEOF, 0);
     if (FSWrite(clog_state.ref_num, &count, buf) != noErr ||
         count != msg_len) {
-        clog_cfg.lost++;
+        failed = 1;
         if (count > 0)
             clog_state.torn = 1;
     }
 
-    /* Flush to disk if requested.  PBFlushFileSync forces the access path
-     * buffer to the volume; FlushVol then updates volume catalog metadata.
-     * Inside Macintosh IV: "There's no guarantee that any bytes have been
-     * written until FlushVol is called." */
+    /* PBFlushFileSync writes the file's buffer; FlushVol the catalogue, and
+     * until then no byte is sure to be written (Inside Macintosh IV). */
     if (CLOG_WANTS_FLUSH(level)) {
         ParamBlockRec pb;
         pb.ioParam.ioRefNum = clog_state.ref_num;
-        PBFlushFileSync(&pb);
-        FlushVol(NULL, 0);
+        if (PBFlushFileSync(&pb) != noErr)
+            failed = 1;
+        if (FlushVol(NULL, 0) != noErr)
+            failed = 1;
     }
+
+    if (failed)
+        clog_cfg.lost++;
 
     clog_in_write = 0;
 }

@@ -2,10 +2,6 @@
  * clog.h — Minimal C89 logging library.  One header, two implementations:
  * clog_posix.c (stdio) and clog_mac.c (Classic Mac File Manager).
  *
- *   clog_init("MyApp", CLOG_LVL_INFO);
- *   CLOG_INFO("Connected to %s", peer_name);
- *   clog_shutdown();
- *
  * Compile-time control:
  *   -DCLOG_STRIP          Remove the CLOG_ macros' calls, not clog_init:
  *                         guard it with #ifndef CLOG_STRIP to make no file
@@ -43,8 +39,9 @@ int         clog_init(const char *app_name, ClogLevel level);
 void        clog_shutdown(void);
 
 /* Output control: call before clog_init; afterwards they return -1 and do
- * nothing.  clog_set_file keeps the pointer, not a copy, so the string must
- * stay valid for every later clog_init (settings survive clog_shutdown). */
+ * nothing, as does clog_set_flush for an unknown mode.  clog_set_file keeps
+ * the pointer, not a copy: the string must stay valid for every later
+ * clog_init (settings survive clog_shutdown). */
 int         clog_set_file(const char *filename);
 int         clog_set_append(int enable);
 int         clog_set_flush(int mode);
@@ -56,7 +53,10 @@ int         clog_set_level(ClogLevel level);
 /* Network sink: fn gets each line, with no line ending, before it is written
  * to the file.  msg is NUL-terminated, len long, and valid only during the
  * call.  Log calls made inside fn are dropped.  fn may call clog_shutdown
- * (the line is then not written) or clog_init. */
+ * (the line is then not written) or clog_init.
+ * Set it at any time; NULL removes it.  fn and user_data stay in use after
+ * clog_shutdown, for the next log: remove the sink before the socket or data
+ * they use goes away. */
 typedef void (*ClogNetworkSink)(const char *msg, int len, void *user_data);
 void        clog_set_network_sink(ClogNetworkSink fn, void *user_data);
 
@@ -68,26 +68,28 @@ void        clog_set_network_sink(ClogNetworkSink fn, void *user_data);
  * is added for you.
  * A line, prefix included, is cut without any mark at 255 characters (POSIX)
  * or 383 (Classic Mac); the prefix is usually 16 of them.
- * A line the file does not take (full disk) is counted, and a later
+ * A line whose write (full disk) or requested flush fails is counted as lost,
+ * though after a failed flush it may be in the file after all; a later
  * "clog: lines lost: N" line says how many.  On POSIX without flushing, stdio
  * buffers lines, so the count can be low. */
-#if defined(__GNUC__)
 void        clog_write(ClogLevel level, const char *fmt, ...)
-                __attribute__((format(printf, 2, 3)));
-#else
-void        clog_write(ClogLevel level, const char *fmt, ...);
+#if defined(__GNUC__)
+                __attribute__((format(printf, 2, 3)))
 #endif
-
-/* The three-letter tag used in a line: "ERR", "WRN", "INF" or "DBG" */
-const char *clog_level_name(ClogLevel level);
+                ;
 
 /* Convenience macros.  CLOG_STRIP (which wins) makes all four ((void)0);
  * CLOG_MIN_LEVEL=N does so for the levels above N. */
 
-/* They need C99 or GNU variadic macros: quiet the -pedantic warning */
-#if defined(__GNUC__)
+/* They need C99 or GNU variadic macros: quiet the -pedantic warning.  GCC 3.0
+ * to 4.5 cannot push and pop it, so there this header is a system header. */
+#if defined(__clang__) || (defined(__GNUC__) && \
+    (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6)))
+#define CLOG_HAS_DIAG_PUSH
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wvariadic-macros"
+#elif defined(__GNUC__) && __GNUC__ >= 3
+#pragma GCC system_header
 #endif
 
 /* The preprocessor reads an enum name as 0, which would remove every call */
@@ -121,7 +123,7 @@ const char *clog_level_name(ClogLevel level);
 #define CLOG_DEBUG(fmt, ...) ((void)0)
 #endif
 
-#if defined(__GNUC__)
+#ifdef CLOG_HAS_DIAG_PUSH
 #pragma GCC diagnostic pop
 #endif
 
