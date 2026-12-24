@@ -1,5 +1,4 @@
 /* clog_mac.c — Classic Mac and Carbon: File Manager, ms from TickCount() */
-
 /* Retro68 newlib needs C99 visibility for vsnprintf */
 #define _ISOC99_SOURCE
 
@@ -103,9 +102,11 @@ int clog_init(const char *app_name, ClogLevel level)
     if (clog_cfg.append) {
         char mark[64];
         char last = '\r';
-        long count = 1;
-        /* a crash or a full disk may have cut the last line */
-        if (SetFPos(clog_state.ref_num, fsFromLEOF, -1) == noErr)
+        long count = 1, size = 0;
+        GetEOF(clog_state.ref_num, &size);
+        /* Was the last line cut?  An empty file refuses the seek, and then
+           the next write too. */
+        if (size > 0 && SetFPos(clog_state.ref_num, fsFromLEOF, -1) == noErr)
             FSRead(clog_state.ref_num, &count, &last);
         count = (long)snprintf(mark, sizeof(mark), CLOG_RUN_MARK "\r",
                                last == '\r' ? "" : "\r", clog_state.app_name);
@@ -134,7 +135,7 @@ void clog_shutdown(void)
     clog_cfg.initialized = 0;
 }
 
-/* Say how many lines were lost.  Uses buf: call before building a line. */
+/* Uses buf: call before building a line */
 static void report_lost(unsigned long ms)
 {
     long len, count;

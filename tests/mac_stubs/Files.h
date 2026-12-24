@@ -39,6 +39,7 @@ OSErr GetVRefNum(short ref, short *vref);
 OSErr FSWrite(short ref, long *count, const void *buf);
 OSErr SetFPos(short ref, short mode, long off);
 OSErr SetEOF(short ref, long eof);
+OSErr GetEOF(short ref, long *eof);
 OSErr FlushVol(const unsigned char *name, short vref);
 OSErr PBFlushFileSync(ParamBlockRec *pb);
 

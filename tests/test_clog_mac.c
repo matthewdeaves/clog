@@ -82,8 +82,14 @@ OSErr SetFPos(short ref, short mode, long off)
     long pos = (mode == fsFromLEOF) ? g_len + off : off;
     (void)ref;
     if (g_seek_err) return g_seek_err;
-    if (pos < 0) return posErr;
+    /* as seen on System 6: the mark is spoiled and the next write fails */
     g_pos = pos;
+    return pos < 0 ? posErr : noErr;
+}
+OSErr GetEOF(short ref, long *eof)
+{
+    (void)ref;
+    *eof = g_len;
     return noErr;
 }
 OSErr FSRead(short ref, long *count, void *buf)
@@ -119,6 +125,7 @@ OSErr FSWrite(short ref, long *count, const void *buf)
     (void)ref;
     g_writes++;
     if (g_locked) { *count = 0; return fLckdErr; }
+    if (g_pos < 0) { *count = 0; return posErr; }
     if (g_write_err) { *count = 0; return g_write_err; }
     if (g_short > 0 && g_short < *count) {
         long n = g_short;
@@ -200,7 +207,8 @@ static void test_append(void)
           "a cut last line is ended before the mark");
 
     existing_file('TEXT', "");
-    clog_init("MacTest", CLOG_LVL_WARN);
+    check(clog_init("MacTest", CLOG_LVL_WARN) == 0,
+          "append mode takes an empty file");
     clog_shutdown();
     check(file_is("--- new run: MacTest ---\r"),
           "an empty file gets no empty line");
@@ -212,7 +220,8 @@ static void test_append(void)
 static void lose_one(void)
 {
     existing_file('TEXT', "");
-    clog_init("MacTest", CLOG_LVL_WARN);
+    check(clog_init("MacTest", CLOG_LVL_WARN) == 0,
+          "append mode takes an empty file");
     CLOG_ERR("first");
     g_write_err = ioErr;
     CLOG_ERR("lost");
@@ -228,7 +237,8 @@ static void test_lost_report(void)
 {
     /* MacTCP can move the file mark between writes */
     existing_file('TEXT', "");
-    clog_init("MacTest", CLOG_LVL_WARN);
+    check(clog_init("MacTest", CLOG_LVL_WARN) == 0,
+          "append mode takes an empty file");
     CLOG_ERR("first");
     g_pos = 0;
     CLOG_ERR("kept");
