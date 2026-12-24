@@ -23,7 +23,7 @@ typedef enum {
 
 /* Returns 0, or -1 if the file cannot be opened or set up: check, as every log
  * call then does nothing.  An open log is shut down first, even if app_name is
- * NULL (-1).  The last run's file is replaced unless clog_set_append(1).
+ * NULL (-1).  The last file is replaced; clog_set_append(1) adds a run mark.
  * Classic Mac: default "<app_name> Log"; a file not TEXT is refused. */
 int         clog_init(const char *app_name, ClogLevel level);
 /* Retries the lost-line report; stderr tells of a failing POSIX file */

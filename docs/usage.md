@@ -68,9 +68,9 @@ path, such as one in `Library/Logs` in the user's home folder.
 
 Launching your program again replaces the last log. To keep earlier runs, call
 `clog_set_append(1)` before `clog_init`; each run then starts with a line like
-`--- new run: MyApp ---`. If a POSIX file may be written but not read, an empty
-line may come before it. With no file set, a Classic Mac names it
-`<app_name> Log`, the name cut to 27 characters.
+`--- new run: MyApp ---`, the run mark. If a POSIX file may be written but not
+read, an empty line may come before it. With no file set, a Classic Mac names the
+log `<app_name> Log`, the name cut to 27 characters.
 
 A Classic Mac build writes a file of type `TEXT`, creator `CLog`, whose
 lines end with a carriage return; on Linux and macOS they end with a newline. No
@@ -82,7 +82,7 @@ To read a log copied from such a Mac on Linux or macOS, change the carriage
 returns to newlines:
 
 ```bash
-tr '\r' '\n' < "MyApp Log"
+LC_ALL=C tr '\r' '\n' < "MyApp Log"
 ```
 
 The levels appear as `ERR`, `WRN`, `INF` and `DBG`, so to find warnings, use
@@ -121,6 +121,9 @@ replaces it.
 | `CLOG_FLUSH_ALL` | also `PBFlushFileSync` and `FlushVol` for every line | also `fflush` and, for a file, `fsync` for every line |
 | `CLOG_FLUSH_ERRORS` | the same, for ERR and WARN | the same, for ERR and WARN |
 
+A flush takes the lines before it to disk as well, so with `CLOG_FLUSH_ERRORS` the
+INFO lines that led up to an error are safe with it.
+
 ## Reading a log over the network
 
 clog does no networking. It can hand each line that passes the level to a
@@ -147,8 +150,8 @@ On the other computer, run anything that prints what arrives. For UDP on port
 socat -u UDP-RECV:7356,reuseaddr -
 ```
 
-The line that marks a new run in a file is not sent; there, a new run shows as
-the time starting again from 0. The rules for the network sink are in `clog.h`.
+The run mark is not sent; there, a new run shows as the time starting again from
+0. The rules for the network sink are in `clog.h`.
 
 ## Logs from several machines
 
@@ -160,18 +163,18 @@ static char stamp[32];          /* at most 31 characters are used */
 
 clog_set_stamp(stamp);
 /* then, whenever your shared clock moves (from <stdio.h>): */
-sprintf(stamp, "%08lu %.8s ", shared_time, machine_name);
+sprintf(stamp, "%08lu %-8.8s ", shared_time, machine_name);
 ```
 
-Put the time first, at a fixed width, and the logs sort into one:
+Put the time first, both at a fixed width, and the logs sort into one:
 
 ```bash
-tr '\r' '\n' < "PearX Log" > pearx.log      # for a file from a Classic Mac
+LC_ALL=C tr '\r' '\n' < "PearX Log" > pearx.log   # for a file from a Classic Mac
 sort -s -k1,1 pearx.log office.log
 ```
 
-`-s` keeps each log's own order for lines with the same time. The line that
-marks a new run has no stamp.
+`-s` keeps each log's own order for lines with the same time. The run
+mark has no stamp.
 
 To collect the lines while the program runs, give each machine the network sink
 above and let one computer put all that arrives in one file:
