@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
-    project(clog VERSION 1.7.0 LANGUAGES C)
+    project(clog VERSION 1.7.1 LANGUAGES C)
 else()
     enable_language(C)          # the project adding clog may be C++ only
 endif()
@@ -50,6 +50,10 @@ endif()
 # Test executable (POSIX only)
 if(NOT DEFINED CLOG_BUILD_TESTS)
     option(CLOG_BUILD_TESTS "Build clog test applications" ON)
+endif()
+if(CLOG_BUILD_TESTS AND NOT CLOG_MIN_LEVEL STREQUAL ""
+   AND CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+    message(STATUS "CLOG_MIN_LEVEL is set: the tests are left out")
 endif()
 if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
    AND NOT CMAKE_SYSTEM_NAME MATCHES "Retro68|RetroPPC|RetroCarbon")
@@ -243,7 +247,7 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR
     add_custom_target(health
         COMMAND ${CMAKE_COMMAND} -P tools/line_limit.cmake
         COMMAND ${CMAKE_COMMAND} -P tools/unused.cmake
-        COMMAND lizard -C 15 -L 60 -a 7 --warnings_only src include
+        COMMAND lizard -C 15 -L 60 -a 7 --warnings_only src include tests
         COMMAND cppcheck --quiet --error-exitcode=1 --enable=unusedFunction
                 --check-level=exhaustive --suppress=staticFunction
                 --suppress-xml=tools/cppcheck-unused.xml -Iinclude src
