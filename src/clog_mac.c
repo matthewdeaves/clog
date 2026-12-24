@@ -106,7 +106,11 @@ int clog_init(const char *app_name, ClogLevel level)
         char mark[64];
         long count = (long)snprintf(mark, sizeof(mark), CLOG_RUN_MARK "\r",
                                     clog_state.app_name);
-        FSWrite(clog_state.ref_num, &count, mark);
+        /* a locked file opens, read-only: this is where that shows */
+        if (FSWrite(clog_state.ref_num, &count, mark) != noErr) {
+            FSClose(clog_state.ref_num);
+            return -1;
+        }
     }
 
     clog_state.start_ticks = TickCount();

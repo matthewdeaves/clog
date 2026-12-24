@@ -561,6 +561,28 @@ static void test_reinit_and_null(void)
     remove("test_reinit.log");
 }
 
+/* No log at all if the file cannot be opened or written */
+static void test_unwritable(void)
+{
+    int fd = next_fd();
+
+    clog_set_file("no_such_folder/x.log");
+    check(clog_init("TestApp", CLOG_LVL_INFO) == -1,
+          "init fails when the file cannot be opened");
+    CLOG_ERR("dropped");
+    check(clog_set_level(CLOG_LVL_ERR) == -1, "and no log is open");
+
+    /* Linux: a file that opens and then refuses every byte */
+    if (access("/dev/full", W_OK) == 0) {
+        clog_set_file("/dev/full");
+        clog_set_append(1);
+        check(clog_init("TestApp", CLOG_LVL_INFO) == -1,
+              "init fails when the run mark cannot be written");
+        check(next_fd() == fd, "and leaves nothing open");
+        clog_set_append(0);
+    }
+}
+
 int main(void)
 {
     test_init_success();
@@ -585,6 +607,7 @@ int main(void)
 
     fprintf(stderr, "\n%d failure(s)\n", failures);
     test_reinit_and_null();
+    test_unwritable();
 
     return failures > 0 ? 1 : 0;
 }

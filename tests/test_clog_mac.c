@@ -20,6 +20,8 @@ static OSType g_type;
 static int g_writes, g_flushes, g_open;
 /* Errors the next calls return (noErr: none) */
 static OSErr g_create_err, g_open_err, g_write_err, g_seek_err, g_eof_err;
+/* A locked file opens, but read-only: writing and SetEOF fail */
+static int g_locked;
 static int failures;
 static unsigned long g_ticks = 60;
 
@@ -68,6 +70,7 @@ OSErr SetFPos(short ref, short mode, long off)
 OSErr SetEOF(short ref, long eof)
 {
     (void)ref;
+    if (g_locked) return fLckdErr;
     if (g_eof_err) return g_eof_err;
     g_len = eof;
     if (g_pos > g_len) g_pos = g_len;
@@ -81,6 +84,7 @@ OSErr FSWrite(short ref, long *count, const void *buf)
 {
     (void)ref;
     g_writes++;
+    if (g_locked) { *count = 0; return fLckdErr; }
     if (g_write_err) { *count = 0; return g_write_err; }
     if (g_pos + *count < (long)sizeof(g_file)) {
         memcpy(g_file + g_pos, buf, (size_t)*count);
@@ -195,6 +199,16 @@ static void test_errors(void)
     refused("init fails when append cannot seek to the end");
     g_seek_err = noErr;
     clog_set_append(0);
+
+    g_locked = 1;
+    check(clog_init("MacTest", CLOG_LVL_WARN) == -1 && g_open == 0,
+          "init refuses a locked file");
+    clog_set_append(1);
+    check(clog_init("MacTest", CLOG_LVL_WARN) == -1 && g_open == 0,
+          "init refuses a locked file in append mode");
+    clog_set_append(0);
+    g_locked = 0;
+    check(file_is("old log\r"), "locked file left intact");
 
     /* A full disk loses the line, but not the log */
     check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init for write errors");

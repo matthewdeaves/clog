@@ -43,8 +43,13 @@ int clog_init(const char *app_name, ClogLevel level)
                               clog_cfg.append ? "a" : "w");
         if (clog_state.fp == NULL)
             return -1;
-        if (clog_cfg.append)
-            fprintf(clog_state.fp, CLOG_RUN_MARK "\n", app_name);
+        if (clog_cfg.append &&
+            (fprintf(clog_state.fp, CLOG_RUN_MARK "\n", app_name) < 0 ||
+             fflush(clog_state.fp) != 0)) {
+            fclose(clog_state.fp);
+            clog_state.fp = NULL;
+            return -1;
+        }
     } else {
         clog_state.fp = stderr;
     }
