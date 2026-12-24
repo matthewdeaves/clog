@@ -68,7 +68,9 @@ path, such as one in `Library/Logs` in the user's home folder.
 
 Launching your program again replaces the last log. To keep earlier runs, call
 `clog_set_append(1)` before `clog_init`; each run then starts with a line like
-`--- new run: MyApp ---`.
+`--- new run: MyApp ---`. If a POSIX file may be written but not read, an empty
+line may come before it. With no file set, a Classic Mac names it
+`<app_name> Log`, the name cut to 27 characters.
 
 A Classic Mac build writes a file of type `TEXT`, creator `CLog`, whose
 lines end with a carriage return; on Linux and macOS they end with a newline. No
@@ -85,6 +87,9 @@ tr '\r' '\n' < "MyApp Log"
 
 The levels appear as `ERR`, `WRN`, `INF` and `DBG`, so to find warnings, use
 `grep -F '[WRN]'`.
+
+A line counted as lost may still reach the file, when only the requested flush
+failed.
 
 `[WRN] clog: lines lost: 3` means that lines before it could not be written, usually
 because the disk was full. On a Classic Mac, or with `CLOG_FLUSH_ALL`, there were
