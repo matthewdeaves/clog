@@ -134,11 +134,8 @@ its line ending; a longer one is cut without a mark. On a 68000, clog's own
 functions use under 300 bytes of stack for a log call; the C library's
 `vsnprintf`, which formats the line, and your network sink need more.
 
-The calls between the common code and a backend are plain functions, not macros.
-Measured on x86-64 (gcc -Os, instructions per line, single-stepped, the Mac
-backend over an empty File Manager), before -> after that change: a written line
-1727 -> 1745 (POSIX 2291 -> 2004), a filtered one 42 -> 41; the 68k library
-(-Os, code and static data) 2299 -> 2217 bytes.
+The library itself is about 2.2 KB of code and static data on a 68k, built with
+`-Os`.
 
 ## Building for Classic Mac
 
