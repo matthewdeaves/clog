@@ -1,9 +1,5 @@
-/*
- * clog.h — Minimal C89 logging: clog_posix.c (stdio) or clog_mac.c (Classic
- * Mac File Manager).  -DCLOG_STRIP removes the CLOG_ macros' calls, not
- * clog_init (guard it with #ifndef CLOG_STRIP to make no file), and
- * -DCLOG_MIN_LEVEL=N keeps only levels <= N, a number from 1 to 4.
- */
+/* clog.h — Minimal C89 logging to a file (Classic Mac) or stdio (POSIX);
+ * docs/usage.md has the detail. */
 
 #ifndef CLOG_H
 #define CLOG_H
@@ -25,55 +21,51 @@ typedef enum {
 #define CLOG_FLUSH_ALL    1  /* Flush to disk after every write */
 #define CLOG_FLUSH_ERRORS 2  /* Flush to disk for ERR and WARN only */
 
-/* Returns 0, or -1 if the file cannot be opened or set up: check, as then every
- * log call does nothing.  An open log is shut down first, even when app_name
- * is NULL (-1).  The last run's file is replaced unless clog_set_append(1):
- * then a run starts with the mark "--- new run: <app_name> ---".
- * The Classic Mac default is "<app_name> Log" (name cut to 27); an existing
- * file not of type TEXT is refused. */
+/* Drops lines less severe than level.  Returns 0, or -1 if the file cannot be
+ * opened or set up: check, as log calls then do nothing.  Shuts down an open
+ * log first, even if app_name is NULL (-1).  Replaces the last log.
+ * Classic Mac: default "<app_name> Log"; a file not TEXT is refused. */
 int         clog_init(const char *app_name, ClogLevel level);
-/* Tries once more to report lost lines.  If a named POSIX file still lacks
- * them, or cannot be closed, stderr says so; a Mac shows nothing. */
+/* Closes the file: call before you quit.  On POSIX, stderr says if its end may
+ * be missing; a Classic Mac cannot. */
 void        clog_shutdown(void);
 
-/* Output control: call before clog_init; afterwards they return -1, as does
- * clog_set_flush for an unknown mode.  clog_set_file keeps the pointer, not a
- * copy: it must stay valid for every later clog_init.  NULL returns to the
- * default file (POSIX: stderr). */
+/* Call before clog_init: while a log is open they return -1, as clog_set_flush
+ * does for an unknown mode.  clog_set_file keeps the pointer, which must stay
+ * valid for every later clog_init; NULL is the default (POSIX: stderr). */
 int         clog_set_file(const char *filename);
-int         clog_set_append(int enable);
+int         clog_set_append(int enable);  /* 1: keep the log, add a run mark */
 int         clog_set_flush(int mode);
 
 /* Change the level while running: 0, or -1 and no effect before clog_init */
 int         clog_set_level(ClogLevel level);
 
-/* Network sink: fn gets each logged line, without a line ending, before it is
- * written to the file; the run mark and lost-line reports go to the file only.
- * msg is NUL-terminated, len long, and valid only during the call.  Log calls
- * made inside fn are dropped; it may call clog_shutdown (the line is then not
- * written) or clog_init.  NULL removes it.  It outlives clog_shutdown: remove
- * it before the socket or data it uses goes away. */
+/* Network sink: fn gets each logged line, without its ending, before the file
+ * does (run mark and lost-line reports are not sent).  msg, len long and NUL
+ * terminated, is valid during the call.  Log calls inside fn are dropped; it
+ * may call clog_shutdown (no write then) or clog_init.  NULL removes it, which
+ * clog_shutdown does not: do so before its socket or data goes away. */
 typedef void (*ClogNetworkSink)(const char *msg, int len, void *user_data);
 void        clog_set_network_sink(ClogNetworkSink fn, void *user_data);
 
-/* NOT interrupt-safe: never call this, or a CLOG_ macro, from a MacTCP ASR or
- * an Open Transport notifier (which run at interrupt time).  Set a flag there
- * and log from the main loop.  Single thread only.  A call before clog_init is
- * dropped.  The line ending is added.  A line, prefix (usually 16 characters)
- * included, is cut without any mark at 255 (POSIX) or 383 (Classic Mac).
- * A line whose write (full disk) or requested flush fails is counted as lost,
- * though it may still reach the file; a later "clog: lines lost: N" line says
- * how many.  On POSIX without flushing, stdio buffers, so N can be low. */
+/* Text before each line but the run mark, to sort logs together: at most 31
+ * characters, read at every line, so keep it valid.  NULL removes it. */
+void        clog_set_stamp(const char *stamp);
+
+/* NOT interrupt-safe: never log from a MacTCP ASR or an Open Transport
+ * notifier.  Single thread only.  A call before clog_init is dropped.  The line
+ * ending is added.  A line, stamp and prefix included, is cut with no mark at
+ * 255 (POSIX) or 383 (Classic Mac).  A line whose write or requested flush
+ * fails counts as lost; a later "clog: lines lost: N" says how many. */
 void        clog_write(ClogLevel level, const char *fmt, ...)
 #if defined(__GNUC__)
                 __attribute__((__format__(__printf__, 2, 3)))
 #endif
                 ;
 
-/* Convenience macros.  CLOG_STRIP (which wins) makes all four ((void)0);
- * CLOG_MIN_LEVEL=N does so for the levels above N.
- * They need C99 or GNU variadic macros: quiet the -pedantic warning.  GCC 3.0
- * to 4.5 cannot push and pop it, so there this header is a system header. */
+/* CLOG_STRIP (which wins) empties all four macros, CLOG_MIN_LEVEL=N those less
+ * severe than N.  They are variadic: quiet -pedantic, on GCC 3.0 to 4.5 (no
+ * push and pop) by making this a system header. */
 #if defined(__clang__) || (defined(__GNUC__) && \
     (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6)))
 #define CLOG_HAS_DIAG_PUSH

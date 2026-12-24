@@ -1,15 +1,13 @@
-/* clog_common.h — private: the settings, the public functions and the five
-   calls a backend gives them.  One backend includes it, after defining
-   CLOG_BUF_SIZE and CLOG_EOL: a header, so that builds which name one
-   backend keep working. */
+/* clog_common.h — private: what both backends share.  A header, so that builds
+   which name one backend keep working. */
 
 #ifndef CLOG_COMMON_H
 #define CLOG_COMMON_H
 
 #include "clog.h"
-
 #include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
 
 static struct {
     ClogLevel         min_level;
@@ -23,14 +21,14 @@ static struct {
     void             *net_sink_data;
 } clog_cfg;
 
-/* How far a put line must get: handed over, known to have left the library's
-   buffer, or on disk */
-enum { CLOG_PUT_PLAIN, CLOG_PUT_CHECK, CLOG_PUT_DISK };
+static const char *clog_stamp = "";     /* before each line */
 
-/* The backend.  port_open opens the log, marks a new run and starts the
-   clock: 0, or -1 with nothing left open.  port_put appends len bytes: 0, or
-   -1 if the line is lost, setting clog_cfg.torn if part may be out.
-   port_drain hands over what is buffered, the same way. */
+/* How far a line must get: handed over, out of the library's buffer, on disk */
+enum { CLOG_PUT_PLAIN, CLOG_PUT_CHECK, CLOG_PUT_DISK };
+enum { PREFIX_MAX = 59 };       /* characters: clog_prefix writes no more */
+
+/* The backend.  port_open also marks a new run and starts the clock.  All that
+   can fail return 0 or -1, setting clog_cfg.torn if part of a line is out. */
 static int clog_port_open(const char *app_name);
 static unsigned long clog_port_ms(void);
 static int clog_port_put(const char *line, int len, int how);
@@ -73,25 +71,55 @@ int clog_set_flush(int mode)
     return 0;
 }
 
+void clog_set_stamp(const char *stamp)
+{
+    clog_stamp = stamp != NULL ? stamp : "";
+}
+
 void clog_set_network_sink(ClogNetworkSink fn, void *user_data)
 {
     clog_cfg.net_sink = fn;
     clog_cfg.net_sink_data = user_data;
 }
 
-#define CLOG_LOST "][WRN] clog: lines lost: "
+/* "stamp[%8lu][TAG] " by hand (snprintf cost a 68000 more than the line), tag
+   being "][TAG] ".  No NUL: returns how many. */
+static int clog_prefix(char *to, unsigned long ms, const char *tag)
+{
+    char digits[20];                    /* a 64-bit long's */
+    char *d = digits + sizeof(digits), *p = to;
+    const char *s;
 
-/* Said before the next line once writing works again.  Its own buffer: a sink
-   that shuts the log down is still reading the line's. */
+    for (s = clog_stamp; *s != '\0' && p < to + 31; s++)
+        *p++ = *s;
+    do {
+        /* 16 bits a 68000 divides itself, far sooner than the library 32 */
+        unsigned long tenth = ms < 0x10000UL
+            ? (unsigned long)((unsigned short)ms / 10u) : ms / 10UL;
+        *--d = (char)('0' + (ms - tenth * 10UL));
+        ms = tenth;
+    } while (ms != 0);
+    while (d > digits + sizeof(digits) - 8)
+        *--d = ' ';
+    *p++ = '[';
+    memcpy(p, d, (size_t)(digits + sizeof(digits) - d));
+    p += digits + sizeof(digits) - d;
+    memcpy(p, tag, 7);
+    return (int)(p + 7 - to);
+}
+
+/* Own buffer: a sink that shuts the log down is still reading the line's */
 static void clog_report_lost(unsigned long ms)
 {
-    /* the longest: 20 digits of a long, 11 characters of an int, the NUL */
-    char line[sizeof(CLOG_EOL "[" CLOG_LOST CLOG_EOL) + 20 + 11];
-    int len;
+    /* a line ending, the prefix, the words and an int's 11 */
+    char line[1 + PREFIX_MAX + sizeof("clog: lines lost: " CLOG_EOL) + 11];
+    int len = 0;
 
-    len = snprintf(line, sizeof(line),
-                   "%s[%8lu" CLOG_LOST "%d" CLOG_EOL,
-                   clog_cfg.torn ? CLOG_EOL : "", ms, clog_cfg.lost);
+    if (clog_cfg.torn)                  /* end the line that was cut */
+        line[len++] = CLOG_EOL[0];
+    len += clog_prefix(line + len, ms, "][WRN] ");
+    len += snprintf(line + len, sizeof(line) - (size_t)len,  /* mull-ignore: cxx_sub_to_add, fits */
+                    "clog: lines lost: %d" CLOG_EOL, clog_cfg.lost);
     if (clog_port_put(line, len, CLOG_PUT_CHECK) == 0)
         clog_cfg.lost = clog_cfg.torn = 0;
 }
@@ -127,34 +155,43 @@ void clog_shutdown(void)
     clog_cfg.initialized = 0;
 }
 
+/* The message, cut to room - 1: returns its length.  The text before the first
+   % is copied, as vsnprintf is dear on a 68000, and stays if that fails. */
+static int clog_body(char *to, int room, const char *fmt, va_list ap)
+{
+    const char *s;
+    int body, rest;
+
+    for (s = fmt; room > 1 && *s != '\0' && *s != '%'; s++, room--)
+        *to++ = *s;
+    body = (int)(s - fmt);
+    if (*s != '%')
+        return body;
+    rest = vsnprintf(to, (size_t)room, s, ap);
+    return rest < 0 ? body : body + (rest < room ? rest : room - 1);  /* mull-ignore: cxx_lt_to_le, same */
+}
+
 void clog_write(ClogLevel level, const char *fmt, ...)
 {
-    static const char tags[CLOG_LVL_DEBUG + 1][4] =
-        { "???", "ERR", "WRN", "INF", "DBG" };
-    /* set while a line is being handled, so that a sink cannot recurse */
-    static int in_write;
+    static const char tags[CLOG_LVL_DEBUG + 1][8] =
+        { "][???] ", "][ERR] ", "][WRN] ", "][INF] ", "][DBG] " };
+    static int in_write;        /* so that a sink cannot recurse */
     static char buf[CLOG_BUF_SIZE];
     unsigned long ms;
     va_list ap;
-    int len, room, body;
+    int len;
 
-    if (in_write || !clog_cfg.initialized || level > clog_cfg.min_level)
+    if (level > clog_cfg.min_level || !clog_cfg.initialized || in_write)
         return;
-
     in_write = 1;
     ms = clog_port_ms();
 
-    /* the prefix is at most 28 characters, so it always fits */
-    len = snprintf(buf, sizeof(buf), "[%8lu][%s] ", ms,
-                   tags[(unsigned)level <= CLOG_LVL_DEBUG ? level : 0]);
+    /* the prefix is at most PREFIX_MAX, so it always fits */
+    len = clog_prefix(buf, ms,
+                      tags[(unsigned)level <= CLOG_LVL_DEBUG ? level : 0]);
     va_start(ap, fmt);
-    room = (int)sizeof(buf) - len;
-    body = vsnprintf(buf + len, (size_t)room, fmt, ap);
+    len += clog_body(buf + len, (int)sizeof(buf) - len, fmt, ap);
     va_end(ap);
-    if (body >= room)
-        body = room - 1;
-    if (body > 0)
-        len += body;
     buf[len] = '\0';
 
     /* the sink comes before the file write, to survive a crash */
@@ -163,14 +200,13 @@ void clog_write(ClogLevel level, const char *fmt, ...)
 
     /* and it may have shut the log down */
     if (clog_cfg.initialized) {
-        int how;
+        int how = clog_cfg.flush_mode == CLOG_FLUSH_ALL ||
+                  (clog_cfg.flush_mode == CLOG_FLUSH_ERRORS &&
+                   level <= CLOG_LVL_WARN) ? CLOG_PUT_DISK : CLOG_PUT_PLAIN;
 
         if (clog_cfg.lost)
             clog_report_lost(ms);
         buf[len++] = CLOG_EOL[0];       /* where the NUL was */
-        how = clog_cfg.flush_mode == CLOG_FLUSH_ALL ||
-              (clog_cfg.flush_mode == CLOG_FLUSH_ERRORS &&
-               level <= CLOG_LVL_WARN) ? CLOG_PUT_DISK : CLOG_PUT_PLAIN;
         if (clog_port_put(buf, len, how) != 0)
             clog_cfg.lost++;
     }

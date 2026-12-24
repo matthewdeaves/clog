@@ -15,6 +15,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <signal.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -28,14 +29,15 @@
 static int failures = 0;
 
 /* The library under test calls these (see CMakeLists.txt) */
-static long clock_back = 0;   /* seconds the clock has been set back */
 static int fsyncs = 0;
 static int fsync_fd = -1;     /* what was last synced */
+static long fsync_len = 0;    /* and how much it held by then */
 static int fsync_errno = 0;   /* fsync fails with this */
 static int fflush_fails = 0;  /* this many calls report failure */
 static int fclose_fails = 0;  /* the next close reports failure */
 static int fwrite_fails = 0;  /* the next write takes nothing */
-static long fixed_sec = 0;    /* non-zero: the time is exactly this */
+/* non-zero: the clock stands at this, so that a test's times are its own */
+static long fixed_sec = 0;
 static long fixed_usec = 0;
 
 /* used under their real names, which the build maps to these */
@@ -58,13 +60,15 @@ int fake_gettimeofday(struct timeval *tv, void *tz)
         tv->tv_sec = fixed_sec;
         tv->tv_usec = fixed_usec;
     }
-    tv->tv_sec -= clock_back;
     return rc;
 }
 
 int fake_fsync(int fd)
 {
+    struct stat held;
+
     fsync_fd = fd;
+    fsync_len = fstat(fd, &held) == 0 ? (long)held.st_size : -1;
     fsyncs++;
     if (fsync_errno) {
         errno = fsync_errno;
@@ -136,40 +140,6 @@ static int open_fds(void)
     for (fd = 0; fd < 64; fd++)
         n += fcntl(fd, F_GETFD) != -1;
     return n;
-}
-
-static void test_output_format(void)
-{
-    char buf[2048];
-    int len;
-
-    clog_set_file("test_format.log");
-    clog_init("TestApp", CLOG_LVL_DBG);
-
-    CLOG_ERR("error message %d", 42);
-    CLOG_WARN("warn message");
-    CLOG_INFO("info message");
-    CLOG_DEBUG("debug message");
-
-    clog_shutdown();
-
-    len = read_file("test_format.log", buf, (int)sizeof(buf));
-    check(len > 0, "output file is not empty");
-
-    /* Verify format: [<digits>][LVL] message */
-    check(strstr(buf, "][ERR] error message 42") != NULL,
-          "ERR line has correct format");
-    check(strstr(buf, "][WRN] warn message") != NULL,
-          "WRN line has correct format");
-    check(strstr(buf, "][INF] info message") != NULL,
-          "INF line has correct format");
-    check(strstr(buf, "][DBG] debug message") != NULL,
-          "DBG line has correct format");
-
-    /* Verify timestamp prefix starts with [ */
-    check(buf[0] == '[', "output starts with timestamp bracket");
-
-    remove("test_format.log");
 }
 
 /* A second shutdown must not close the descriptor's next owner */
@@ -317,13 +287,14 @@ static int on_disk(const char *text)
            strstr(buf, text) != NULL;
 }
 
-/* Was the last sync of this file? */
+/* Was the last sync of this file, and after all that is in it was written? */
 static int synced(const char *path)
 {
     struct stat file, fd;
 
     return stat(path, &file) == 0 && fstat(fsync_fd, &fd) == 0 &&
-           file.st_ino == fd.st_ino && file.st_dev == fd.st_dev;
+           file.st_ino == fd.st_ino && file.st_dev == fd.st_dev &&
+           file.st_size == fsync_len;
 }
 
 static void flush_init(int mode)
@@ -370,20 +341,35 @@ static void test_set_flush_modes(void)
     remove("test_flush.log");
 }
 
+static void line_at(long sec, long usec, const char *what)
+{
+    fixed_sec = sec;
+    fixed_usec = usec;
+    CLOG_INFO("%s", what);
+}
+
+/* Set back by seconds, or within one: no time passes, then it goes on */
 static void test_clock_set_back(void)
 {
     char buf[2048];
 
     clog_set_file("test_clock.log");
+    fixed_sec = 100;
+    fixed_usec = 500000;
     clog_init("TestApp", CLOG_LVL_INFO);
-    clock_back = 100;
-    CLOG_INFO("earlier");
-    clock_back = 0;
+    line_at(105, 500000, "a");
+    line_at(5, 500000, "b");
+    line_at(7, 500000, "c");
+    line_at(7, 100000, "d");
+    line_at(7, 300000, "e");
+    fixed_sec = 0;
     clog_shutdown();
 
     read_file("test_clock.log", buf, (int)sizeof(buf));
-    check(strcmp(buf, "[       0][INF] earlier\n") == 0,
-          "clock set back gives 0, in a padded column");
+    check(strcmp(buf, "[    5000][INF] a\n[    5000][INF] b\n"
+                      "[    7000][INF] c\n[    7000][INF] d\n"
+                      "[    7200][INF] e\n") == 0,
+          "a clock set back does not turn the time back, and it goes on");
     remove("test_clock.log");
 }
 
@@ -470,10 +456,21 @@ static int stamp_is(long start_us, long now_s, long now_us, const char *ms)
 
 static void test_timestamps(void)
 {
+    char most[32];
+
+    /* the most a long of milliseconds holds: 20 digits where it has 64 bits */
+    sprintf(most, "%lu", (unsigned long)ULONG_MAX);
+    check(stamp_is(0, 100 + (long)(ULONG_MAX / 1000),
+                   (long)(ULONG_MAX % 1000) * 1000, most),
+          "the longest time keeps every digit");
     check(stamp_is(200000, 100, 900000, "700"), "milliseconds in a second");
     check(stamp_is(900000, 101, 100000, "200"),
           "timestamp borrows across a second");
     check(stamp_is(500000, 103, 499999, "2999"), "seconds are thousands");
+    /* each side of what 16 bits hold, and longer than the padding */
+    check(stamp_is(0, 165, 535000, "65535") &&
+          stamp_is(0, 165, 536000, "65536") &&
+          stamp_is(0, 100100, 0, "100000000"), "long times keep every digit");
 }
 
 /* Send stderr to test_stderr.log; returns what stderr_back wants */
@@ -542,7 +539,6 @@ static void test_default_stderr(void)
     remove("test_stdout.log");
 }
 
-static int sink_called = 0;
 static char sink_buf[512];
 static int sink_len = 0;
 static int sink_exact = 0;  /* len was the string's length, with no ending */
@@ -550,7 +546,6 @@ static int sink_exact = 0;  /* len was the string's length, with no ending */
 static void test_sink(const char *msg, int len, void *user_data)
 {
     (void)user_data;
-    sink_called = 1;
     sink_exact = len == (int)strlen(msg) && len > 0 &&
                  msg[len - 1] != '\n' && msg[len - 1] != '\r';
     if (len > (int)sizeof(sink_buf) - 1)
@@ -560,30 +555,38 @@ static void test_sink(const char *msg, int len, void *user_data)
     sink_len = len;
 }
 
-static void test_network_sink(void)
+/* The caller's text before each line, read anew at every one */
+static void test_stamp(void)
 {
-    sink_called = 0;
-    sink_buf[0] = '\0';
-    sink_len = 0;
+    static char stamp[40] = "day 1 Pear ";
+    char buf[2048];
 
-    clog_set_file("test_sink.log");
+    fixed_sec = 100;
+    clog_set_file("test_stamp.log");
     clog_set_network_sink(test_sink, NULL);
+    clog_set_stamp(stamp);
     clog_init("TestApp", CLOG_LVL_INFO);
-
-    clock_back = 100;           /* a timestamp of 0, so the line is known */
-    CLOG_ERR("sink test %d", 7);
-    clock_back = 0;
-
-    check(sink_called == 1, "network sink was called");
-    check(sink_len > 0, "network sink received non-empty message");
-    check(strstr(sink_buf, "sink test 7") != NULL,
-          "network sink received formatted message");
-    check(sink_exact && sink_len == (int)strlen("[       0][ERR] sink test 7"),
-          "sink length is exact, with no line ending");
-
-    clog_shutdown();
+    CLOG_ERR("one");
+    check(strcmp(sink_buf, "day 1 Pear [       0][ERR] one") == 0 && sink_exact,
+          "the sink gets the stamp, and the exact length");
     clog_set_network_sink(NULL, NULL);
-    remove("test_sink.log");
+    strcpy(stamp, "0123456789012345678901234567890 cut");
+    fwrite_fails = 1;
+    CLOG_ERR("lost");
+    CLOG_ERR("two");
+    clog_set_stamp(NULL);
+    CLOG_ERR("three");
+    fixed_sec = 0;
+    clog_shutdown();
+
+    read_file("test_stamp.log", buf, (int)sizeof(buf));
+    check(strcmp(buf, "day 1 Pear [       0][ERR] one\n"
+                 "\n0123456789012345678901234567890"
+                 "[       0][WRN] clog: lines lost: 1\n"
+                 "0123456789012345678901234567890[       0][ERR] two\n"
+                 "[       0][ERR] three\n") == 0,
+          "lines and reports carry the stamp, cut at 31, until NULL");
+    remove("test_stamp.log");
 }
 
 static void test_runtime_level_change(void)
@@ -788,8 +791,8 @@ static void test_lost_at_end(void)
         check(strcmp(err, MISSING) == 0, "a full disk at the end shows too");
     }
 }
-/* clog_init in append mode over a file holding before */
-static int appends(const char *before, const char *after)
+/* clog_init in append mode over a file holding before, with these rights */
+static int appends(const char *before, const char *after, mode_t rights)
 {
     char buf[2048];
     FILE *f = fopen("append_end.log", "w");
@@ -798,11 +801,13 @@ static int appends(const char *before, const char *after)
         return 0;
     fputs(before, f);
     fclose(f);
+    chmod("append_end.log", rights);
     clog_set_file("append_end.log");
     clog_set_append(1);
     clog_init("TestApp", CLOG_LVL_INFO);
     clog_shutdown();
     clog_set_append(0);
+    chmod("append_end.log", 0600);
     read_file("append_end.log", buf, (int)sizeof(buf));
     remove("append_end.log");
     return strcmp(buf, after) == 0;
@@ -812,54 +817,22 @@ static void test_append_line_ends(void)
 {
     int fds = open_fds();
 
-    check(appends("", "--- new run: TestApp ---\n"),
+    check(appends("", "--- new run: TestApp ---\n", 0600),
           "an empty file gets no empty line");
-    check(appends("whole\n", "whole\n--- new run: TestApp ---\n"),
+    check(appends("whole\n", "whole\n--- new run: TestApp ---\n", 0600),
           "nor does a file that ends a line");
-    check(appends("cut li", "cut li\n--- new run: TestApp ---\n"),
+    check(appends("cut li", "cut li\n--- new run: TestApp ---\n", 0600),
           "a cut last line is ended before the mark");
-    check(appends("x", "x\n--- new run: TestApp ---\n"),
+    check(appends("x", "x\n--- new run: TestApp ---\n", 0600),
           "even a line of one character");
+    /* root reads it all the same, and sees the cut */
+    check(appends("cut li", "cut li\n--- new run: TestApp ---\n", 0200),
+          "a log that cannot be read is not glued to");
     check(open_fds() == fds, "reading the last line leaves nothing open");
 }
 
-/* A file size limit stands in for a full disk */
-static void test_lost_lines(void)
-{
-    char buf[2048];
-    struct rlimit old, cap;
-    const char *note;
-    int len;
-
-    signal(SIGXFSZ, SIG_IGN);
-    clog_set_file("test_lost.log");
-    clog_set_flush(CLOG_FLUSH_ALL);
-    clog_init("TestApp", CLOG_LVL_INFO);
-    CLOG_ERR("first");
-    len = read_file("test_lost.log", buf, (int)sizeof(buf));
-    getrlimit(RLIMIT_FSIZE, &old);
-    cap = old;
-    cap.rlim_cur = (rlim_t)len;
-    setrlimit(RLIMIT_FSIZE, &cap);
-    CLOG_ERR("one");
-    CLOG_ERR("two");
-    setrlimit(RLIMIT_FSIZE, &old);
-    CLOG_ERR("kept");
-    CLOG_ERR("more");
-    clog_shutdown();
-    clog_set_flush(CLOG_FLUSH_NONE);
-
-    read_file("test_lost.log", buf, (int)sizeof(buf));
-    note = strstr(buf, "][WRN] clog: lines lost: 2\n[");
-    check(note != NULL && strstr(note, "][ERR] kept\n") != NULL,
-          "lost lines are reported before the next line");
-    check(note != NULL && strstr(note + 20, "lines lost") == NULL,
-          "and only once");
-    remove("test_lost.log");
-}
-
-/* The limit falls inside a line: the report must not be glued to the part
-   that got out */
+/* A file size limit stands in for a full disk.  It falls inside a line: the
+   report must not be glued to the part that got out */
 static void test_torn_line(void)
 {
     char buf[2048];
@@ -867,6 +840,7 @@ static void test_torn_line(void)
     const char *note;
     int len;
 
+    signal(SIGXFSZ, SIG_IGN);       /* for the tests from here on */
     clog_set_file("test_torn.log");
     clog_set_flush(CLOG_FLUSH_ALL);
     clog_init("TestApp", CLOG_LVL_INFO);
@@ -977,6 +951,22 @@ static void test_sink_lifetime(void)
     remove("test_life.log");
 }
 
+static void test_stamp_lifetime(void)
+{
+    clog_set_file("test_life.log");
+    clog_set_stamp("day 2 ");
+    clog_init("TestApp", CLOG_LVL_INFO);
+    clog_shutdown();
+    clog_init("TestApp", CLOG_LVL_INFO);
+    clog_set_network_sink(test_sink, NULL);
+    CLOG_ERR("b");
+    check(strncmp(sink_buf, "day 2 [", 7) == 0, "a stamp stays for the next log");
+    clog_set_stamp(NULL);
+    clog_set_network_sink(NULL, NULL);
+    clog_shutdown();
+    remove("test_life.log");
+}
+
 /* 255 characters fit: 16 of prefix and 239 more.  The sink's length shows
    a cut one too late, which the file cannot. */
 static void test_long_line(void)
@@ -986,14 +976,14 @@ static void test_long_line(void)
 
     memset(big, 'x', sizeof(big) - 1);
     big[sizeof(big) - 1] = '\0';
+    fixed_sec = 100;
     clog_set_file("test_long.log");
     clog_init("TestApp", CLOG_LVL_INFO);
     clog_set_network_sink(test_sink, NULL);
-    clock_back = 100;
     CLOG_ERR("%s", big);
     n = sink_len;
     CLOG_ERR("%.240s", big);
-    clock_back = 0;
+    fixed_sec = 0;
     clog_set_network_sink(NULL, NULL);
     clog_shutdown();
 
@@ -1003,6 +993,52 @@ static void test_long_line(void)
     remove("test_long.log");
 }
 
+/* The text before the first % is copied, not formatted: it is cut at the same
+   255, with a conversion on either side of the last place */
+static void test_long_plain_text(void)
+{
+    char big[600];
+    int plain, last;
+
+    memset(big, 'x', sizeof(big) - 1);
+    big[sizeof(big) - 1] = '\0';
+    fixed_sec = 100;
+    clog_set_file("test_plain.log");
+    clog_init("TestApp", CLOG_LVL_INFO);
+    clog_set_network_sink(test_sink, NULL);
+    clog_write(CLOG_LVL_ERR, big, 0);        /* no literal, so no -Wformat */
+    plain = sink_len == 255 && sink_exact;
+    strcpy(big + 238, "%d");
+    clog_write(CLOG_LVL_ERR, big, 12);
+    last = sink_len == 255 && sink_exact && strcmp(sink_buf + 253, "x1") == 0;
+    strcpy(big + 239, "%d");
+    big[238] = 'x';
+    clog_write(CLOG_LVL_ERR, big, 12);
+    check(plain && last && sink_len == 255 &&
+          strcmp(sink_buf + 253, "xx") == 0,
+          "long text is cut at 255 characters, conversions or not");
+    fixed_sec = 0;
+    clog_set_network_sink(NULL, NULL);
+    clog_shutdown();
+    remove("test_plain.log");
+}
+
+/* A conversion that gives nothing keeps the text before it */
+static void test_empty_conversion(void)
+{
+    fixed_sec = 100;
+    clog_set_file("test_empty.log");
+    clog_init("TestApp", CLOG_LVL_INFO);
+    clog_set_network_sink(test_sink, NULL);
+    CLOG_ERR("kept%s", "");
+    check(strcmp(sink_buf, "[       0][ERR] kept") == 0 && sink_exact,
+          "an empty conversion leaves the text");
+    fixed_sec = 0;
+    clog_set_network_sink(NULL, NULL);
+    clog_shutdown();
+    remove("test_empty.log");
+}
+
 /* vsnprintf cannot convert this wide character in the C locale */
 static void test_unformattable(void)
 {
@@ -1010,36 +1046,47 @@ static void test_unformattable(void)
     const char *fmt = "abc %ls";    /* not checked as C89 */
     char buf[2048];
 
+    fixed_sec = 100;
     clog_set_file("test_bad.log");
     clog_init("TestApp", CLOG_LVL_INFO);
     clog_set_network_sink(test_sink, NULL);
-    clock_back = 100;
     clog_write(CLOG_LVL_ERR, fmt, bad);
-    clock_back = 0;
+    fixed_sec = 0;
     clog_set_network_sink(NULL, NULL);
     clog_shutdown();
 
     read_file("test_bad.log", buf, (int)sizeof(buf));
-    check(strcmp(buf, "[       0][ERR] \n") == 0 && sink_exact,
-          "a message that cannot be formatted leaves the prefix");
+    check(strcmp(buf, "[       0][ERR] abc \n") == 0 && sink_exact,
+          "a message that cannot be formatted leaves the text before");
     remove("test_bad.log");
 }
 
 /* The sink's len bytes are the file's, a 0 among them too, as on a Mac; a
-   level that is none of the four has no tag */
+   level that is none of the four has no tag, one let through by
+   clog_set_level included */
 static void test_odd_bytes_and_level(void)
 {
-    static const char want[] = "[       0][ERR] a\0b\n[       0][???] c\n";
+    static const char want[] = "[       0][ERR] a\0b\n[       0][???] c\n"
+        "[       0][DBG] d\n[       0][???] e\n[       0][???] f\n";
     char buf[2048];
     int len;
 
+    fixed_sec = 100;
     clog_set_file("test_odd.log");
     clog_init("TestApp", CLOG_LVL_INFO);
-    clock_back = 100;
     CLOG_ERR("a%cb", 0);
     /* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): meant */
     clog_write((ClogLevel)0, "c");
-    clock_back = 0;
+    /* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): meant */
+    clog_set_level((ClogLevel)5);
+    clog_write(CLOG_LVL_DEBUG, "d");            /* the table's last */
+    /* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): meant */
+    clog_write((ClogLevel)5, "e");              /* and one past it */
+    /* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): meant */
+    clog_set_level((ClogLevel)-1);              /* GCC's enum: all pass */
+    /* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): meant */
+    clog_write((ClogLevel)-1, "f");
+    fixed_sec = 0;
     clog_shutdown();
 
     len = read_file("test_odd.log", buf, (int)sizeof(buf));
@@ -1053,7 +1100,6 @@ int main(void)
     test_shutdown_before_init();    /* first: nothing has been opened */
     test_write_before_init();
     test_default_stderr();          /* before anything closes a file */
-    test_output_format();
     test_double_shutdown();
     test_set_file_after_init();
     test_set_file_null_revert();
@@ -1063,11 +1109,10 @@ int main(void)
     test_timestamps();
     test_clock_set_back();
     test_sink_reentry();
-    test_network_sink();
+    test_stamp();
     test_runtime_level_change();
     test_reinit_and_null();
     test_unwritable();
-    test_lost_lines();
     test_torn_line();
     test_lost_unflushed();
     test_lost_report();
@@ -1075,7 +1120,10 @@ int main(void)
     test_append_line_ends();
     test_fsync_errors();
     test_sink_lifetime();
+    test_stamp_lifetime();
     test_long_line();
+    test_long_plain_text();
+    test_empty_conversion();
     test_unformattable();
     test_odd_bytes_and_level();
 

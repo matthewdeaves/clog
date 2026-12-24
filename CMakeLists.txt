@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
-    project(clog VERSION 1.6.1 LANGUAGES C)
+    project(clog VERSION 1.7.0 LANGUAGES C)
 else()
     enable_language(C)          # the project adding clog may be C++ only
 endif()
@@ -11,9 +11,13 @@ set(CMAKE_C_STANDARD 90)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
-# Warnings
+# Warnings.  Errors only in clog's own build: a user's newer compiler must not
+# stop over one.
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-    add_compile_options(-Wall -Wextra -Werror)
+    add_compile_options(-Wall -Wextra)
+    if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+        add_compile_options(-Werror)
+    endif()
 endif()
 
 # Select platform implementation
@@ -31,16 +35,22 @@ if(NOT TARGET clog)
     target_include_directories(clog PUBLIC include)
 endif()
 
-# Compile levels above this out of clog's users (empty keeps all four).
-# A release build passes -DCLOG_MIN_LEVEL=2: warnings and errors only, so
-# the rest costs neither code, strings nor disk writes.
-set(CLOG_MIN_LEVEL "" CACHE STRING "Highest log level compiled in (1-4)")
+# Compile levels less severe than this out of clog's users (empty keeps all
+# four).  A release build passes -DCLOG_MIN_LEVEL=2: warnings and errors only,
+# so the rest costs neither code, strings nor disk writes.
+# A plain set() in the project that adds clog counts too: without the question,
+# CMake's rules of 3.10 let the first configure throw it away.
+if(NOT DEFINED CLOG_MIN_LEVEL)
+    set(CLOG_MIN_LEVEL "" CACHE STRING "Least severe level compiled in (1-4)")
+endif()
 if(NOT CLOG_MIN_LEVEL STREQUAL "")
     target_compile_definitions(clog PUBLIC CLOG_MIN_LEVEL=${CLOG_MIN_LEVEL})
 endif()
 
 # Test executable (POSIX only)
-option(CLOG_BUILD_TESTS "Build clog test applications" ON)
+if(NOT DEFINED CLOG_BUILD_TESTS)
+    option(CLOG_BUILD_TESTS "Build clog test applications" ON)
+endif()
 if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
    AND NOT CMAKE_SYSTEM_NAME MATCHES "Retro68|RetroPPC|RetroCarbon")
     enable_testing()
@@ -80,6 +90,14 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
              --build-options -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
                              -DCLOG_MIN_LEVEL=2 -DCLOG_BUILD_TESTS=OFF
              --test-command consumer)
+    # The same, the level given by a plain set() in the project's own file
+    add_test(NAME test_consumer_set COMMAND ${CMAKE_CTEST_COMMAND}
+             --build-and-test ${CMAKE_CURRENT_SOURCE_DIR}/tests/consumer
+                              ${CMAKE_CURRENT_BINARY_DIR}/consumer_set
+             --build-generator ${CMAKE_GENERATOR}
+             --build-options -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
+                             -DCONSUMER_SETS=ON
+             --test-command consumer)
 
     # The same for a C++-only project, where a C++ compiler is there
     include(CheckLanguage)
@@ -107,8 +125,14 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
     set(wrong ${CMAKE_CURRENT_BINARY_DIR}/wrong.c)
     file(WRITE ${wrong}
          "#include \"clog.h\"\nvoid f(void) { CLOG_ERR(\"%d\", \"x\"); }\n")
+    # clog.h quiets -Wvariadic-macros for itself only: after it, a variadic
+    # macro of the caller's must still be named
+    set(after ${CMAKE_CURRENT_BINARY_DIR}/after.c)
+    file(WRITE ${after} "#include \"clog.h\"\n#define AFTER(...) __VA_ARGS__\n")
     set(strict -pedantic-errors -Wall -Wextra -Werror -Wvariadic-macros
         -I${CMAKE_CURRENT_SOURCE_DIR}/include)
+    # a library built under the sanitizers links only with their run times
+    string(REGEX MATCH "-fsanitize=[a-z,]+" sanitizers "${CMAKE_C_FLAGS}")
     foreach(name gcc clang)
         if(name STREQUAL "gcc")
             set(cc ${CLOG_GCC})
@@ -133,11 +157,16 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
                  COMMAND ${cc} -std=c89 ${strict} -fsyntax-only ${wrong})
         set_tests_properties(test_header_${name}_format PROPERTIES
                              PASS_REGULAR_EXPRESSION "error=format|Wformat")
+        add_test(NAME test_header_${name}_after
+                 COMMAND ${cc} -std=c89 ${strict} -fsyntax-only ${after})
+        set_tests_properties(test_header_${name}_after PROPERTIES
+                             PASS_REGULAR_EXPRESSION "variadic")
         if(cxx)
             # without extern "C" this does not link; the second test runs it
             set(program ${CMAKE_CURRENT_BINARY_DIR}/header_${name}_cpp)
             add_test(NAME test_header_${name}_link COMMAND ${cxx} -std=c++98
-                     ${strict} ${header} $<TARGET_FILE:clog> -o ${program})
+                     ${strict} ${sanitizers} ${header} $<TARGET_FILE:clog>
+                     -o ${program})
             add_test(NAME test_header_${name}_run COMMAND ${program})
             set_tests_properties(test_header_${name}_link PROPERTIES
                                  FIXTURES_SETUP header_${name})
@@ -181,6 +210,18 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
     endforeach()
 endif()
 
+# The cost of a log call on a 68000, where a GameKit checkout is at hand
+set(GAMEKIT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../gamekit" CACHE PATH
+    "A GameKit checkout, for its 68000 simulator")
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR AND CLOG_BUILD_TESTS
+   AND CMAKE_SYSTEM_NAME STREQUAL "Retro68")
+    if(EXISTS ${GAMEKIT_DIR}/tools/sim68k/sim.c)
+        include(tests/cycles.cmake)
+    else()
+        message(STATUS "No GameKit at ${GAMEKIT_DIR}: the cycles test is left out")
+    endif()
+endif()
+
 # cmake --build <dir> --target health: the 600 lines, function sizes (lizard),
 # dead code and other findings (cppcheck, clang-tidy, shellcheck) and clones of
 # 10 lines or more (jscpd).  Only when clog is the project, so that the name is
@@ -201,6 +242,7 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR
     endforeach()
     add_custom_target(health
         COMMAND ${CMAKE_COMMAND} -P tools/line_limit.cmake
+        COMMAND ${CMAKE_COMMAND} -P tools/unused.cmake
         COMMAND lizard -C 15 -L 60 -a 7 --warnings_only src include
         COMMAND cppcheck --quiet --error-exitcode=1 --enable=unusedFunction
                 --check-level=exhaustive --suppress=staticFunction

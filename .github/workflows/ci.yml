@@ -53,6 +53,18 @@ jobs:
           sh tests/old_gcc.sh ${{ matrix.suite }} ${{ matrix.cc }}
           "${{ matrix.flags }}"
 
+  # both backends, the Mac one over its fake File Manager
+  sanitize:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: Test under AddressSanitizer and UBSan
+        run: |
+          cmake -B build -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined"
+          cmake --build build -j
+          ctest --test-dir build --output-on-failure
+
   static-analysis:
     runs-on: ubuntu-24.04
     steps:

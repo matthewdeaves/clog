@@ -28,6 +28,8 @@ static int g_creates;
 static OSErr g_vref_err, g_info_err, g_geteof_err, g_read_err, g_close_err;
 /* What the last flushes were given */
 static short g_flushed_ref, g_flushed_vol;
+/* What a crash would lose: each step takes only what the one before it left */
+static enum { ON_DISK, IN_CATALOGUE, IN_FILE_BUFFER } g_pending;
 /* A locked file opens, but read-only: writing and SetEOF fail */
 static int g_locked;
 /* While positive, a write takes only this many bytes and reports g_short_err */
@@ -81,7 +83,7 @@ OSErr HOpenDF(short v, long d, const unsigned char *n, char p, short *ref)
 OSErr HGetFInfo(short v, long d, const unsigned char *n, FInfo *info)
 { return d ? ioErr : GetFInfo(n, v, info); }
 OSErr FSClose(short ref)
-{ (void)ref; g_open--; return g_close_err; }
+{ (void)ref; g_open--; g_pending = IN_CATALOGUE; return g_close_err; }
 OSErr SetFPos(short ref, short mode, long off)
 {
     long pos = (mode == fsFromLEOF) ? g_len + off : off;
@@ -124,13 +126,26 @@ OSErr SetEOF(short ref, long eof)
     return noErr;
 }
 OSErr FlushVol(const unsigned char *n, short v)
-{ (void)n; g_flushed_vol = v; g_vol_flushes++; return g_vol_err; }
+{
+    (void)n;
+    g_flushed_vol = v;
+    g_vol_flushes++;
+    if (g_pending == IN_CATALOGUE)
+        g_pending = ON_DISK;
+    return g_vol_err;
+}
 OSErr PBFlushFileSync(ParamBlockRec *pb)
-{ g_flushed_ref = pb->ioParam.ioRefNum; g_flushes++; return g_flush_err; }
+{
+    g_flushed_ref = pb->ioParam.ioRefNum;
+    g_flushes++;
+    g_pending = IN_CATALOGUE;
+    return g_flush_err;
+}
 OSErr FSWrite(short ref, long *count, const void *buf)
 {
     (void)ref;
     g_writes++;
+    g_pending = IN_FILE_BUFFER;
     if (g_locked) { *count = 0; return fLckdErr; }
     if (g_pos < 0) { *count = 0; return posErr; }
     if (g_write_err) { *count = 0; return g_write_err; }
@@ -228,6 +243,12 @@ static void test_append(void)
     check(file_is("old\r--- new run: ABCDEFGHIJKLMNOPQRSTUVWXYZabcde ---\r"),
           "a name is cut to 31");
     existing_file('TEXT', "old\r");
+    g_short = 3;
+    g_short_writes = 1;
+    g_short_err = noErr;
+    check(clog_init("MacTest", CLOG_LVL_WARN) == -1 && g_open == 0,
+          "init fails when the run mark is cut short");
+    existing_file('TEXT', "old\r");
     g_geteof_err = ioErr;
     refused("init fails when append cannot read the length");
     g_geteof_err = noErr;
@@ -315,12 +336,14 @@ static void test_lost_report(void)
     clog_shutdown();
 }
 
+#define STAMP "a stamp of thirty-one chars ok."
+
 /* ticks * 50 must not overflow (16.6 days, with the Mac's 32-bit long).
    The host's long may be wider, so scale the case to it. */
 static void test_long_uptime(void)
 {
     unsigned long k = ULONG_MAX / 150 + 1;   /* 3k ticks is 50k ms */
-    char want[80];
+    char want[96];
     int i;
 
     check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init for uptime");
@@ -330,7 +353,9 @@ static void test_long_uptime(void)
     (void)sprintf(want, "[%8lu][ERR] late\r", 50 * k + 33);
     check(strcmp(g_file, want) == 0, "timestamp past the overflow point");
 
-    /* the longest report: it must fit its buffer, or it brings strange bytes */
+    /* the longest report, under a stamp of the full 31 characters: it must fit
+       its buffer, or it brings strange bytes */
+    clog_set_stamp(STAMP "cut");
     g_len = 0;
     g_short = 1;
     g_short_writes = 1;
@@ -341,7 +366,9 @@ static void test_long_uptime(void)
     g_write_err = noErr;
     clog_shutdown();
     g_file[g_len] = '\0';
-    (void)sprintf(want, "[\r[%8lu][WRN] clog: lines lost: 12\r", 50 * k + 33);
+    (void)sprintf(want, "a\r" STAMP "[%8lu][WRN] clog: lines lost: 12\r",
+                  50 * k + 33);
+    clog_set_stamp(NULL);
     check(strcmp(g_file, want) == 0, "a late report of many lines is whole");
 }
 
@@ -454,14 +481,23 @@ static void test_flush_modes(void)
         check(g_vol_flushes - vol == i * 2,
               i ? "and the volume with each" : "nor the volume");
         if (i)
-            check(g_flushed_ref == REF && g_flushed_vol == VOLUME,
-                  "the log's file, on the log's volume");
+            check(g_flushed_ref == REF && g_flushed_vol == VOLUME &&
+                  g_pending == ON_DISK,
+                  "the log's file, then the log's volume");
         g_flushed_vol = 0;
         clog_shutdown();
-        check(g_flushed_vol == VOLUME, "shutdown flushes the log's volume");
+        check(g_flushed_vol == VOLUME && g_pending == ON_DISK,
+              "shutdown flushes the log's volume, after the close");
         check(g_vol_flushes - vol == i * 2 + 1,
               "shutdown flushes the volume");
     }
+
+    clog_init("MacTest", CLOG_LVL_DBG);
+    g_write_err = ioErr;
+    CLOG_ERR("lost");
+    g_write_err = noErr;
+    check(g_pending == ON_DISK, "a lost line still takes those before it to disk");
+    clog_shutdown();
     clog_set_flush(CLOG_FLUSH_NONE);
 }
 
