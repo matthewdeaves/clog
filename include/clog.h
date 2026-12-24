@@ -27,7 +27,8 @@ typedef enum {
 
 /* Returns 0, or -1 if the file cannot be opened or set up: check, as then every
  * log call does nothing.  An open log is shut down first, even when app_name
- * is NULL (-1).  The last run's file is replaced unless clog_set_append(1).
+ * is NULL (-1).  The last run's file is replaced unless clog_set_append(1):
+ * then a run starts with the mark "--- new run: <app_name> ---".
  * The Classic Mac default is "<app_name> Log" (name cut to 27); an existing
  * file not of type TEXT is refused. */
 int         clog_init(const char *app_name, ClogLevel level);

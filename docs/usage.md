@@ -79,6 +79,14 @@ tr '\r' '\n' < "MyApp Log"
 The levels appear as `ERR`, `WRN`, `INF` and `DBG`, so to find warnings, search for
 `[WRN]`.
 
+`[WRN] clog: lines lost: 3` means that three lines before it could not be written,
+usually because the disk was full. On Linux and macOS a program may also end with
+`clog: the end of the log may be missing` on stderr: the last lines may not be in the
+file.
+
+clog ends each line itself and writes your text as it is, so leave `\n` out of the
+message: at its end it gives a blank line, or a stray character in a Classic Mac log.
+
 ## Flushing
 
 Without flushing, the last lines can be lost in a crash, so while you are hunting
