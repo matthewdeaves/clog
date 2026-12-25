@@ -29,6 +29,7 @@ static OSErr g_vref_err, g_info_err, g_geteof_err, g_read_err, g_close_err;
 /* What the last flushes were given */
 static short g_flushed_ref, g_flushed_vol;
 static void *g_completion;
+static long g_count_before;     /* ioActCount as PBWriteSync got it */
 /* What a crash would lose: each step takes only what the one before it left */
 static enum { ON_DISK, IN_CATALOGUE, IN_FILE_BUFFER } g_pending;
 /* A locked file opens, but read-only: writing and SetEOF fail */
@@ -191,6 +192,7 @@ OSErr PBWriteSync(ParamBlockRec *pb)
     OSErr err;
 
     g_completion = pb->ioParam.ioCompletion;
+    g_count_before = pb->ioParam.ioActCount;
     err = SetFPos(pb->ioParam.ioRefNum, pb->ioParam.ioPosMode,
                   pb->ioParam.ioPosOffset);
     if (err != noErr)
@@ -841,6 +843,7 @@ int main(void)
     dirty_stack();
     CLOG_WARN("careful %d", 3);
     check(g_completion == NULL, "no completion routine for the flush to call");
+    check(g_count_before == 0, "the count starts at 0, not as the stack held it");
     CLOG_ERR("broken %d", 4);
     check(g_writes == 2 && g_flushes == 2, "warnings and errors are flushed");
     g_file[g_len] = '\0';

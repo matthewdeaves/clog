@@ -227,13 +227,15 @@ game's tick in the record if you need when each thing happened. With
 ## Memory
 
 clog takes no heap of its own, but the C library may: stdio on POSIX, and Retro68's
-`vsnprintf` for a `%f`, `%e` or `%g`. On a 68000 such a number also costs about 11
-ms, 18 times plain text, so log a whole number (tenths, say) instead. The only sizeable static is
+`vsnprintf` for a `%f`, `%e` or `%g`. On a 68000 such a number also costs over ten
+times a line of plain text ([figures](../tests/cycles.txt)), so log a whole number
+(tenths, say) instead. The only sizeable static is
 the line buffer: 256 bytes on POSIX, 384 on a Classic Mac. So a line, stamp and
 prefix included, holds at most 255 characters on POSIX and 383 on a Classic Mac, plus
 its line ending; a longer one is cut without a mark. On a 68000, clog's own
-functions use about 300 bytes of stack for a log call; the C library's
-`vsnprintf`, which formats the line, and your network sink need more.
+functions use about 300 bytes of stack for a log call. Your network sink needs
+more, and so does the C library's `vsnprintf`, which clog calls only for the
+conversions it does not format itself (below).
 
 The library itself is about 3 KB of code and static data on a 68k, built with
 `-Os`. Text, `%s`, `%d`, `%u`, `%ld` and `%lu` are formatted by clog itself; from
@@ -246,7 +248,7 @@ the line goes to `vsnprintf`, which costs a slow Mac far more
 You need [Retro68](https://github.com/autc04/Retro68). Run these from the clog
 folder; each leaves a `libclog.a` in its build folder. `MinSizeRel` builds for size
 (`-Os`) and `Release` for speed; with no build type the compiler does not optimise,
-and a line of plain text costs a 68000 about 40 % more. A project that adds clog with
+and a line costs a 68000 much more. A project that adds clog with
 `add_subdirectory` gives it its own build type.
 
 ```bash

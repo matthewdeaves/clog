@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
-    project(clog VERSION 1.7.2 LANGUAGES C)
+    project(clog VERSION 1.7.3 LANGUAGES C)
 else()
     enable_language(C)          # the project adding clog may be C++ only
 endif()
@@ -61,10 +61,13 @@ endif()
 if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
    AND NOT CMAKE_SYSTEM_NAME MATCHES "Retro68|RetroPPC|RetroCarbon")
     enable_testing()
-    # The POSIX backend over a clock the test can set back, an fsync it can
-    # count and an fflush, fclose, fwrite, ftell and fopen it can fail
+    # The POSIX backend over a clock the test can set back, an fsync and a
+    # vsnprintf it can count and an fflush, fclose, fwrite, ftell and fopen it
+    # can fail
     add_library(clog_faked STATIC src/clog_posix.c)
     target_include_directories(clog_faked PUBLIC include)
+    # a fortified vsnprintf or fwrite would go round the fake
+    target_compile_options(clog_faked PRIVATE -U_FORTIFY_SOURCE)
     if(CMAKE_C_FLAGS MATCHES "mull")
         target_compile_options(clog_faked PRIVATE
                                -include ${CMAKE_CURRENT_SOURCE_DIR}/tests/fakes.h)
@@ -72,7 +75,8 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
         target_compile_definitions(clog_faked PRIVATE
             gettimeofday=fake_gettimeofday fsync=fake_fsync
             fflush=fake_fflush fclose=fake_fclose fwrite=fake_fwrite
-            ftell=fake_ftell fopen=fake_fopen)
+            ftell=fake_ftell fopen=fake_fopen
+            vsnprintf=fake_vsnprintf)
     endif()
     add_executable(test_clog tests/test_clog.c)
     target_link_libraries(test_clog clog_faked)

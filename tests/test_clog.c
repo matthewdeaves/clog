@@ -17,6 +17,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,6 +39,7 @@ static int fclose_fails = 0;  /* the next close reports failure */
 static int fwrite_fails = 0;  /* the next write takes nothing */
 static int ftell_fails = 0;   /* the next ftell reports EOVERFLOW */
 static int fopen_r_fails = 0; /* the next fopen to read is refused */
+static int vsnprintf_calls = 0;
 /* non-zero: the clock stands at this, so that a test's times are its own */
 static long fixed_sec = 0;
 static long fixed_usec = 0;
@@ -57,6 +59,8 @@ size_t fake_fwrite(const void *data, size_t size, size_t n, FILE *fp);
 long fake_ftell(FILE *fp);
 /* cppcheck-suppress unusedFunction */
 FILE *fake_fopen(const char *path, const char *mode);
+/* cppcheck-suppress unusedFunction */
+int fake_vsnprintf(char *to, size_t room, const char *fmt, va_list ap);
 
 int fake_gettimeofday(struct timeval *tv, void *tz)
 {
@@ -115,6 +119,12 @@ size_t fake_fwrite(const void *data, size_t size, size_t n, FILE *fp)
         return 0;
     }
     return fwrite(data, size, n, fp);
+}
+
+int fake_vsnprintf(char *to, size_t room, const char *fmt, va_list ap)
+{
+    vsnprintf_calls++;
+    return vsnprintf(to, room, fmt, ap);
 }
 
 /* As on a 32-bit system, for a file of 2 GiB or more */
@@ -1018,21 +1028,27 @@ static void test_formats(void)
     char want[600];
     const char *volatile none = NULL; /* cppcheck-suppress unreadVariable */
     int room = POSIX_BUF - 16, left;
+    /* variables: cppcheck 2.13 misreads the types of the limits' macros */
+    long low = LONG_MIN, high = LONG_MAX;
+    int least = INT_MIN;
 
     clog_set_file("test_fmt.log");
     clog_set_network_sink(see, NULL);
     clog_init("TestApp", CLOG_LVL_INFO);
+    vsnprintf_calls = 0;
     CLOG_ERR("%s=%d, %ld!", "a", -12, -123456789L);
     is_line("a=-12, -123456789!");
     CLOG_ERR("%u %lu %d %d", 4000000000U, 4000000001UL, 0, 70000);
     is_line("4000000000 4000000001 0 70000");
-    CLOG_ERR("%ld %ld %d", LONG_MIN, LONG_MAX, INT_MIN);
-    (void)sprintf(want, "%ld %ld %d", LONG_MIN, LONG_MAX, INT_MIN);
+    CLOG_ERR("%ld %ld %d", low, high, least);
+    (void)sprintf(want, "%ld %ld %d", low, high, least);
     is_line(want);
     CLOG_ERR("%s|%s", "", none);
     is_line("|(null)");
+    check(vsnprintf_calls == 0, "%s %d %u %ld %lu are formatted by hand");
     CLOG_ERR("%d %5d|%-3s|%x %s %%", 1, 2, "b", 255, "c");
     is_line("1     2|b  |ff c %");
+    check(vsnprintf_calls == 1, "and the rest by one call of the library");
     CLOG_ERR("%s %lx %c", "d", 255UL, 'e');
     is_line("d ff e");
     /* cut at every place: in a number, a word, text and the library's part */

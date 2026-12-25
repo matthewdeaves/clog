@@ -41,15 +41,15 @@ void        clog_set_stamp(const char *stamp);
 
 /* NOT interrupt-safe (no MacTCP ASR or Open Transport notifier), one thread.
  * Dropped before clog_init.  The line ending is added.  A line, prefix and all,
- * is cut at 255 (POSIX) or 383 (Classic Mac).  One whose write or flush fails
- * is lost: a later "clog: lines lost: N" says how many. */
+ * is cut, with no mark, at 255 characters (POSIX) or 383 (Classic Mac).  One
+ * whose write or flush fails is lost: a later "clog: lines lost: N" counts. */
 void        clog_write(ClogLevel level, const char *fmt, ...)
 #if defined(__GNUC__)
                 __attribute__((__format__(__printf__, 2, 3)))
 #endif
                 ;
-/* CLOG_STRIP (which wins) empties all four macros, CLOG_MIN_LEVEL=N those below
- * N.  Variadic: quiet -pedantic (GCC 3.0 to 4.5, no push: a system header) */
+/* CLOG_STRIP (which wins) empties all four macros, CLOG_MIN_LEVEL=N those less
+ * severe than N.  Variadic: quiet -pedantic (GCC 3.0 to 4.5: a system header) */
 #if defined(__clang__) || (defined(__GNUC__) && \
     (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6)))
 #define CLOG_HAS_DIAG_PUSH

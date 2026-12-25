@@ -7,3 +7,4 @@
 #pragma redefine_extname fwrite fake_fwrite
 #pragma redefine_extname ftell fake_ftell
 #pragma redefine_extname fopen fake_fopen
+#pragma redefine_extname vsnprintf fake_vsnprintf

@@ -21,7 +21,7 @@ static OSErr open_log(ConstStr255Param pname)
     FInfo info;
     info.fdType = 'TEXT';               /* as a new file is */
 #if TARGET_API_MAC_CARBON
-    err = HCreate(0, 0, pname, 'CLog', 'TEXT');
+    err = HCreate(0, 0, pname, 'CLog', 'TEXT');    /* 0, 0: this folder */
     if (err == dupFNErr)
         err = HGetFInfo(0, 0, pname, &info);
 #else
@@ -94,7 +94,8 @@ static int clog_port_open(const char *app_name)
         return -1;
     }
 
-    clog_state.start_ticks = TickCount(), clog_state.base_ms = 0;
+    clog_state.start_ticks = TickCount();
+    clog_state.base_ms = 0;
     return 0;
 }
 
@@ -123,6 +124,7 @@ static int clog_port_put(const char *line, int len, int how)
     pb.ioParam.ioRefNum = clog_state.ref_num;
     pb.ioParam.ioBuffer = (Ptr)line;    /* only read */
     pb.ioParam.ioReqCount = len;
+    pb.ioParam.ioActCount = 0;          /* read after an error too */
     pb.ioParam.ioPosMode = fsFromLEOF;
     pb.ioParam.ioPosOffset = 0;
     if (PBWriteSync(&pb) != noErr || pb.ioParam.ioActCount != len) {

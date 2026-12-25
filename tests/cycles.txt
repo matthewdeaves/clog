@@ -1,14 +1,14 @@
 Simulated 68000 (8 MHz), without the disk or the video's wait;
 Retro68 GCC -O2.  Cycles of one call; 8000 are 1 ms.
 a level compiled out: 0
-short text: 4852, PBWrite 1, PBFlushFile 0, FlushVol 0
-%ld: 7578, PBWrite 1, PBFlushFile 0, FlushVol 0
-%s: 5732, PBWrite 1, PBFlushFile 0, FlushVol 0
-%ld and %s: 8384, PBWrite 1, PBFlushFile 0, FlushVol 0
-%.1f: 87346, PBWrite 1, PBFlushFile 0, FlushVol 0, heap bytes 184
-short text with a stamp: 5568, PBWrite 1, PBFlushFile 0, FlushVol 0
-short text with a sink that does nothing: 5052, PBWrite 1, PBFlushFile 0, FlushVol 0
-an error, errors flushed: 5148, PBWrite 1, PBFlushFile 1, FlushVol 1
-a warning, all flushed: 5072, PBWrite 1, PBFlushFile 1, FlushVol 1
+short text: 4838, PBWrite 1, PBFlushFile 0, FlushVol 0
+%ld: 7564, PBWrite 1, PBFlushFile 0, FlushVol 0
+%s: 5722, PBWrite 1, PBFlushFile 0, FlushVol 0
+%ld and %s: 8474, PBWrite 1, PBFlushFile 0, FlushVol 0
+%.1f: 87294, PBWrite 1, PBFlushFile 0, FlushVol 0, heap bytes 184
+short text with a stamp: 5554, PBWrite 1, PBFlushFile 0, FlushVol 0
+short text with a sink that does nothing: 5038, PBWrite 1, PBFlushFile 0, FlushVol 0
+an error, errors flushed: 5130, PBWrite 1, PBFlushFile 1, FlushVol 1
+a warning, all flushed: 5054, PBWrite 1, PBFlushFile 1, FlushVol 1
 below the set level: 164
-code and data of clog_mac.c, bytes: 3205 + 4 + 468
+code and data of clog_mac.c, bytes: 3159 + 4 + 468

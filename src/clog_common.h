@@ -21,7 +21,8 @@ static const char *clog_stamp = "";     /* before each line */
 enum { CLOG_PUT_PLAIN, CLOG_PUT_CHECK, CLOG_PUT_DISK };
 enum { STAMP_MAX = 31, DIGITS = 20, TAG_LEN = 7,       /* of clog_prefix */
        PREFIX_MAX = STAMP_MAX + 1 + DIGITS + TAG_LEN };
-/* Backend: 0 or -1, setting clog_cfg.torn if part of a line is out */
+/* Backend: port_open also marks a new run and starts the clock.  All that can
+ * fail return 0 or -1, setting clog_cfg.torn if part of a line is out. */
 static int clog_port_open(const char *app_name);
 static unsigned long clog_port_ms(void);
 static int clog_port_put(const char *line, int len, int how);
@@ -158,7 +159,8 @@ static char *clog_copy(char *p, const char *end, const char **from, char stop)
     return p;
 }
 
-/* %s %d %u %ld %lu by hand, the rest by vsnprintf.  Inlined, costs drops. */
+/* Formats fmt: %s %d %u %ld %lu by hand, the rest by vsnprintf.  noinline:
+ * inlined into clog_write, it would make a dropped call dearer. */
 #if defined(__GNUC__) && __GNUC__ >= 3
 __attribute__((__noinline__))
 #endif  /* flat: NOLINTNEXTLINE(readability-function-cognitive-complexity) */
@@ -172,19 +174,19 @@ static char *clog_format(char *p, const char *end, const char *fmt, va_list ap)
         if (fmt[1] == 's') {
             s = va_arg(ap, const char *);
             s = s != NULL ? s : "(null)";   /* as the libraries show it */
-        } else if (fmt[1 + wide] == 'd') {      /* mull-ignore: cxx_add_to_sub */
+        } else if (fmt[1 + wide] == 'd') {
             long v = wide ? va_arg(ap, long) : va_arg(ap, int);
-            char *d = clog_digits(num, v < 0 ?  /* mull-ignore: cxx_lt_to_le */
-                    0UL - (unsigned long)v : (unsigned long)v);
+            char *d = clog_digits(num, v < 0 /* mull-ignore: cxx_lt_to_le, -0 */
+                    ? 0UL - (unsigned long)v : (unsigned long)v);
             if (v < 0)
                 *--d = '-';
             s = d;
-        } else if (fmt[1 + wide] == 'u') {      /* mull-ignore: cxx_add_to_sub */
+        } else if (fmt[1 + wide] == 'u') {
             s = clog_digits(num, wide ? va_arg(ap, unsigned long)
                                       : va_arg(ap, unsigned));
         } else {
             int rest = vsnprintf(p, (size_t)(end - p) + 1, fmt, ap);
-            if (rest > 0)                       /* mull-ignore: cxx_gt_to_ge */
+            if (rest > 0)                   /* mull-ignore: cxx_gt_to_ge, +0 */
                 p += rest < end - p ? rest : end - p;  /* mull-ignore: cxx_lt_to_le, same */
             return p;
         }
@@ -194,15 +196,6 @@ static char *clog_format(char *p, const char *end, const char *fmt, va_list ap)
     return p;
 }
 
-static int clog_body(char *to, int room, const char *fmt, va_list ap)
-{
-    const char *end = to + room - 1;
-    char *p = clog_copy(to, end, &fmt, '%');
-    if (*fmt == '%' && p < end)             /* mull-ignore: cxx_lt_to_le */
-        p = clog_format(p, end, fmt, ap);
-    return (int)(p - to);
-}
-
 void clog_write(ClogLevel level, const char *fmt, ...)
 {
     static int in_write;        /* so that a sink cannot recurse */
@@ -210,6 +203,8 @@ void clog_write(ClogLevel level, const char *fmt, ...)
     unsigned long ms;
     va_list ap;
     int len, how;
+    const char *const end = buf + sizeof(buf) - 1;
+    char *p;
     if (level > clog_cfg.min_level || !clog_cfg.initialized || in_write || !fmt)
         return;
     in_write = 1;
@@ -217,7 +212,10 @@ void clog_write(ClogLevel level, const char *fmt, ...)
     len = clog_prefix(buf, ms,
                       tags[(unsigned)level <= CLOG_LVL_DEBUG ? level : 0]);
     va_start(ap, fmt);
-    len += clog_body(buf + len, (int)sizeof(buf) - len, fmt, ap);
+    p = clog_copy(buf + len, end, &fmt, '%');   /* plain text: no call */
+    if (*fmt == '%' && p < end)         /* mull-ignore: cxx_lt_to_le, same */
+        p = clog_format(p, end, fmt, ap);
+    len = (int)(p - buf);
     va_end(ap);
     buf[len] = '\0';
     /* the sink comes before the file write, to survive a crash */
