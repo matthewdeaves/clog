@@ -12,12 +12,12 @@
 #include <Files.h>
 #include <Timer.h>
 
-static unsigned sWrites, sSeeks, sFlushes, sVolFlushes, sEmpty;
+static unsigned sWrites, sFlushes, sVolFlushes, sEmpty;
 static unsigned long sTicks;
 
 /* The heap that newlib's printf takes for a %f, and counts here */
 static char sHeap[4096];
-static unsigned sHeapUsed;
+static unsigned sHeapUsed, sHeapMark;   /* never reset: newlib keeps blocks */
 struct _reent;
 void *_malloc_r(struct _reent *r, size_t n);
 void *_calloc_r(struct _reent *r, size_t n, size_t each);
@@ -54,11 +54,13 @@ OSErr GetVRefNum(short ref, short *vref) { (void)ref; *vref = -1; return noErr; 
 OSErr GetEOF(short ref, long *eof) { (void)ref; *eof = 0; return noErr; }
 OSErr SetEOF(short ref, long eof) { (void)ref; (void)eof; return noErr; }
 OSErr SetFPos(short ref, short mode, long off)
-{ (void)ref; (void)mode; (void)off; sSeeks++; return noErr; }
+{ (void)ref; (void)mode; (void)off; return noErr; }
+OSErr PBWriteSync(ParamBlockRec *pb)
+{ pb->ioParam.ioActCount = pb->ioParam.ioReqCount; sWrites++; return noErr; }
 OSErr FSRead(short ref, long *count, void *buf)
 { (void)ref; (void)count; (void)buf; return noErr; }
 OSErr FSWrite(short ref, long *count, const void *buf)
-{ (void)ref; (void)count; (void)buf; sWrites++; return noErr; }
+{ (void)ref; (void)count; (void)buf; return noErr; }
 OSErr FSClose(short ref) { (void)ref; return noErr; }
 OSErr FlushVol(const unsigned char *n, short v)
 { (void)n; (void)v; sVolFlushes++; return noErr; }
@@ -74,19 +76,18 @@ static void Figure(const char *name, unsigned v)
 static void Counts(void)
 {
     if (sWrites) {
-        Figure(", SetFPos ", sSeeks);
-        Figure(", FSWrite ", sWrites);
+        Figure(", PBWrite ", sWrites);
         Figure(", PBFlushFile ", sFlushes);
         Figure(", FlushVol ", sVolFlushes);
     }
-    if (sHeapUsed)
-        Figure(", heap bytes ", sHeapUsed);
+    if (sHeapUsed != sHeapMark)
+        Figure(", heap bytes ", sHeapUsed - sHeapMark);
 }
 
 #define COST(name, call) \
     do { \
         unsigned from; \
-        sWrites = sSeeks = sFlushes = sVolFlushes = sHeapUsed = 0; \
+        sWrites = sFlushes = sVolFlushes = 0; sHeapMark = sHeapUsed; \
         from = (unsigned)Ask(3, 0); \
         call; \
         from = (unsigned)Ask(3, 0) - from - sEmpty; \

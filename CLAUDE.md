@@ -23,15 +23,9 @@ cmake -S . -B build-68k -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/m68k-app
 cmake --build build-68k && ctest --test-dir build-68k --output-on-failure
 ```
 
-The size is what a program carries for `clog_mac.c` at `-O2` over the test's own
-headers: 2612 bytes of code, 4 of data and 464 of bss. The speed work took the
-code from 2159 to 2534; then 46 bytes went to checking that the run mark was
-written whole and to keeping the plain text when `vsnprintf` fails, and 12 to
-choosing the flush before a lost-line report, which also saves a few cycles.
-Then 26 went to dropping the line of a run that a sink ended and to flushing the
-lost-line report (a line without a sink became 28 cycles cheaper, one with a
-sink 30 dearer), and 2 of code with 32 of bss to keeping the default log name
-off the stack; the warning's tag, written once, gave back 8.
+The last line of `tests/cycles.txt` is the size a program carries for
+`clog_mac.c` at `-O2`, over the test's own headers. Its figures and the cycles
+are written there only: other pages point to it.
 
 `.specify/scripts`, `.specify/templates` and `.claude/commands/speckit.*` are
 a third-party tool kept until the owner decides: not clog's code, leave them.
@@ -82,6 +76,14 @@ but a program of the owner's that is not on this machine calls it.
 
 ## Recent Changes
 
+- v1.7.3: `%s`, `%d`, `%u`, `%ld` and `%lu` are formatted by clog, a Mac line is
+  one `PBWriteSync` at the end of the file and its time takes no 32-bit division:
+  a line costs a 68000 less. From an outside review: a cut lost-line report ends
+  its own line, the Mac's flush passes no stray completion routine, an
+  interrupted `fsync` is tried again, a NULL format is dropped, a file too long
+  for `ftell` still gets its line ending, and the lost count is unsigned.
+  `clog_mac.c` grows by about 550 bytes of code at `-O2`, most of it the
+  formatting.
 - v1.7.2: a project that adds clog gets the library and nothing more: no
   `GAMEKIT_DIR` in its cache (it sent a project of its own to the wrong GameKit),
   and no tests or `enable_testing()` unless it sets `CLOG_BUILD_TESTS`.
@@ -120,7 +122,7 @@ but a program of the owner's that is not on this machine calls it.
 - `include/clog.h` — public API: 9 functions, 4 convenience macros, 3 flush mode constants, compile-time stripping via `CLOG_STRIP` / `CLOG_MIN_LEVEL`
 - `src/clog_common.h` — private: everything the backends share (settings, `clog_init`, `clog_write`, `clog_shutdown`, the lost-line report), included by the backend being built, which gives it five `clog_port_` functions
 - `src/clog_posix.c` — fwrite to stderr or a file (fprintf for the run mark), gettimeofday() timestamps
-- `src/clog_mac.c` — File Manager (Create/FSOpen/FSWrite/FSClose), TickCount() timestamps
+- `src/clog_mac.c` — File Manager (Create/FSOpen, one `PBWriteSync` a line, `FSWrite` for the run mark, FSClose), TickCount() timestamps
 - `tests/old_gcc.sh` — the build and tests under GCC 2.95 and 3.3, as CI runs them
 - `tests/test_clog.c` — POSIX backend; `tests/test_clog_mac.c` — Mac backend over a fake File Manager; `tests/test_strip.c` — `CLOG_STRIP` and `CLOG_MIN_LEVEL`
 - `CMakeLists.txt` — selects implementation via `CMAKE_SYSTEM_NAME MATCHES "Retro68|RetroPPC|RetroCarbon"`, supports `add_subdirectory()` via `CLOG_BUILD_TESTS` option

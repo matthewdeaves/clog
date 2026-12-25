@@ -62,7 +62,7 @@ With CMake:
 include(FetchContent)
 FetchContent_Declare(clog
     GIT_REPOSITORY https://github.com/matthewdeaves/clog.git
-    GIT_TAG        v1.7.2
+    GIT_TAG        v1.7.3
     GIT_SHALLOW    TRUE
 )
 FetchContent_MakeAvailable(clog)
@@ -95,9 +95,9 @@ For old Macs, see [building for Classic Mac](docs/usage.md#building-for-classic-
   prevents that.
 - On a Classic Mac every line written is a File Manager call, so think about
   [release builds](docs/usage.md#release-builds).
-- On a 68000 a log call costs about 0.8 ms for plain text, 2.5 ms with a `%ld`
-  and 0.02 ms if it is less severe than the level, before the disk (simulated, built
-  with `-O2`: [figures](tests/cycles.txt)); a level compiled out costs nothing.
+- On a 68000 a line of text and whole numbers costs about a millisecond before
+  the disk, a `%f` over ten times that, a call below the level very little and a
+  level compiled out nothing ([figures](tests/cycles.txt), simulated).
 
 ## Used by
 

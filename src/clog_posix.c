@@ -1,13 +1,11 @@
 /* clog_posix.c — POSIX: stdio to stderr or a file, ms from gettimeofday() */
-
-/* For vsnprintf, gettimeofday, fsync on old libraries; on Darwin it hides fsync */
+/* For old libraries' vsnprintf, gettimeofday, fsync; on Darwin it hides fsync */
 #if !defined(__APPLE__) && !defined(_XOPEN_SOURCE)
 #define _XOPEN_SOURCE 600
 #endif
 
 #define CLOG_BUF_SIZE 256
 #define CLOG_EOL "\n"
-
 #include "clog_common.h"
 #include <errno.h>
 #include <unistd.h>
@@ -23,11 +21,9 @@ static struct {
 static const char *cut_line(FILE *fp, const char *path)
 {
     int last = '\n';
-
-    /* some libraries open "a" at the start; glibc, at the end, needs no seek */
+    /* "a" may open at the start.  ftell 0: empty, or a pipe (it could block) */
     if (fseek(fp, 0L, SEEK_END) == 0 &&  /* mull-ignore: cxx_replace_scalar_call_zr */
-        /* an empty file cut nothing; a pipe or terminal, 0 too, could block */
-        ftell(fp) > 0) {
+        ftell(fp) != 0) {
         FILE *in = fopen(path, "r");
 
         last = 0;       /* mull-ignore: cxx_assign_const, unread: as cut */
@@ -43,7 +39,6 @@ static const char *cut_line(FILE *fp, const char *path)
 static int clog_port_open(const char *app_name)
 {
     FILE *fp = stderr;
-
     gettimeofday(&clog_state.last, NULL);
     clog_state.ms = 0;
     if (clog_cfg.custom_file != NULL) {
@@ -67,7 +62,6 @@ static unsigned long clog_port_ms(void)
 {
     struct timeval now;
     long sec, ms;
-
     gettimeofday(&now, NULL);
     sec = now.tv_sec - clog_state.last.tv_sec;
     ms = now.tv_usec / 1000 - clog_state.last.tv_usec / 1000;
@@ -98,10 +92,10 @@ static int clog_port_put(const char *line, int len, int how)
     if (clog_port_drain() != 0)
         return -1;
     /* a pipe or a terminal cannot be synced: that loses nothing */
-    if (how == CLOG_PUT_DISK && clog_state.fp != stderr &&
-        fsync(fileno(clog_state.fp)) != 0 &&
-        errno != EINVAL && errno != ENOTSUP)
-        return -1;
+    if (how == CLOG_PUT_DISK && clog_state.fp != stderr)
+        while (fsync(fileno(clog_state.fp)) != 0)
+            if (errno != EINTR)         /* a signal: once more */
+                return errno == EINVAL || errno == ENOTSUP ? 0 : -1;
     return 0;
 }
 

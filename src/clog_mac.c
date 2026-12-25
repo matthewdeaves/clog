@@ -1,30 +1,27 @@
 /* clog_mac.c — Classic Mac and Carbon: File Manager, ms from TickCount() */
-/* Retro68 newlib needs C99 visibility for vsnprintf */
+/* (Retro68's newlib needs C99 visibility for vsnprintf) */
 #define _ISOC99_SOURCE
 
 #define CLOG_BUF_SIZE 384               /* prefix and about 350 of message */
 #define CLOG_EOL "\r"                   /* the Mac line ending */
-
 #include "clog_common.h"
+#include <Devices.h>                    /* PBWriteSync */
 #include <Files.h>
 #include <Timer.h>
 
 static struct {
-    unsigned long     start_ticks;
-    short             ref_num;
-    short             vref;             /* the log's volume */
+    unsigned long     start_ticks, base_ms;
+    short             ref_num, vref;    /* the file and its volume */
 } clog_state;
 
-/* Create the file, or check it is text (truncating an application would destroy
-   its PowerPC code), and open it.  Carbon's HFS calls: 0, 0 is this folder. */
+/* Create or open a TEXT file only: truncating an application destroys it */
 static OSErr open_log(ConstStr255Param pname)
 {
     OSErr err;
     FInfo info;
-
     info.fdType = 'TEXT';               /* as a new file is */
 #if TARGET_API_MAC_CARBON
-    err = HCreate(0, 0, pname, 'CLog', 'TEXT');
+    err = HCreate(0, 0, pname, 'CLog', 'TEXT');    /* 0, 0: this folder */
     if (err == dupFNErr)
         err = HGetFInfo(0, 0, pname, &info);
 #else
@@ -36,7 +33,6 @@ static OSErr open_log(ConstStr255Param pname)
         return err;
     if (info.fdType != 'TEXT')
         return dupFNErr;
-
 #if TARGET_API_MAC_CARBON
     return HOpenDF(0, 0, pname, fsRdWrPerm, &clog_state.ref_num);
 #else
@@ -51,7 +47,6 @@ static OSErr mark_run(const char *app_name)
     char last = '\r';
     long count = 1, size, len;
     OSErr err;
-
     /* Was the last line cut?  On failure stop, or the mark would overwrite */
     err = GetEOF(clog_state.ref_num, &size);
     if (err == noErr && size > 0) {     /* an empty file refuses the seek */
@@ -76,23 +71,19 @@ static int clog_port_open(const char *app_name)
     OSErr err;
     size_t len;
 
-    /* not the application's own name */
-    fname = clog_cfg.custom_file;
+    fname = clog_cfg.custom_file;       /* not the application's own name */
     if (fname == NULL) {
         (void)snprintf(default_name, sizeof(default_name), "%.27s Log", app_name);
         fname = default_name;
     }
 
-    /* As a Pascal string.  A cut name could be another file's. */
     len = strlen(fname);
-    if (len > 255)
+    if (len > 255)      /* a cut name could be another file's */
         return -1;
     pname[0] = (unsigned char)len;
     memcpy(&pname[1], fname, len);
-
     if (open_log(pname) != noErr)
         return -1;
-
     /* The volume is for FlushVol.  Then append, or empty the file. */
     err = GetVRefNum(clog_state.ref_num, &clog_state.vref);
     if (err == noErr)
@@ -104,35 +95,45 @@ static int clog_port_open(const char *app_name)
     }
 
     clog_state.start_ticks = TickCount();
+    clog_state.base_ms = 0;
     return 0;
 }
 
-/* Ticks * 50 / 3 in one division (slow on a 68000); wraps after 49.7 days */
+/* Ticks * 50 / 3 (wraps at 49.7 days), divided in 16 bits: the start moves up */
 static unsigned long clog_port_ms(void)
 {
     static const unsigned char rest_ms[3] = { 0, 16, 33 };
-    unsigned long t = TickCount() - clog_state.start_ticks, q = t / 3UL;
-    return q * 50UL + rest_ms[t - q * 3UL];
+    unsigned long t = TickCount() - clog_state.start_ticks;
+    unsigned short q;
+    if (t >= 0x10000UL) {
+        unsigned long threes = t / 3UL;
+        clog_state.base_ms += threes * 50UL;
+        clog_state.start_ticks += threes * 3UL;
+        t -= threes * 3UL;
+    }
+    q = (unsigned short)((unsigned short)t / 3u);       /* divu.w, mulu.w */
+    return clog_state.base_ms + q * 50UL + rest_ms[(unsigned short)t - q * 3u];
 }
 
 static int clog_port_put(const char *line, int len, int how)
 {
     ParamBlockRec pb;
-    long count = len;
     int failed = 0;
-
-    /* Seek first: on PPC, MacTCP async I/O can move the mark, losing data */
-    if (SetFPos(clog_state.ref_num, fsFromLEOF, 0) != noErr)
-        return -1;
-    if (FSWrite(clog_state.ref_num, &count, line) != noErr || count != len) {
+    /* at the end, in one call: on PPC, MacTCP async I/O can move the mark */
+    pb.ioParam.ioCompletion = NULL;     /* not what the stack held */
+    pb.ioParam.ioRefNum = clog_state.ref_num;
+    pb.ioParam.ioBuffer = (Ptr)line;    /* only read */
+    pb.ioParam.ioReqCount = len;
+    pb.ioParam.ioActCount = 0;          /* read after an error too */
+    pb.ioParam.ioPosMode = fsFromLEOF;
+    pb.ioParam.ioPosOffset = 0;
+    if (PBWriteSync(&pb) != noErr || pb.ioParam.ioActCount != len) {
         failed = -1;    /* mull-ignore: cxx_assign_const, only != 0 is asked */
-        if (count > 0)
+        if (pb.ioParam.ioActCount > 0)
             clog_cfg.torn = 1;
     }
-
     /* file buffer and catalogue: both, to be on disk (Inside Macintosh IV) */
     if (how == CLOG_PUT_DISK) {
-        pb.ioParam.ioRefNum = clog_state.ref_num;
         if (PBFlushFileSync(&pb) != noErr)
             failed = -1;    /* mull-ignore: cxx_assign_const, only != 0 is asked */
         if (FlushVol(NULL, clog_state.vref) != noErr)
@@ -141,14 +142,12 @@ static int clog_port_put(const char *line, int len, int how)
     return failed;
 }
 
-/* FSWrite has all the bytes: clog holds none back */
-static int clog_port_drain(void)
+static int clog_port_drain(void)        /* clog holds no bytes back */
 {
     return 0;
 }
 
-/* A failure here has nowhere to be told: a Mac shows nothing */
-static void clog_port_close(void)
+static void clog_port_close(void)       /* a Mac has nowhere to tell a failure */
 {
     FSClose(clog_state.ref_num);
     FlushVol(NULL, clog_state.vref);

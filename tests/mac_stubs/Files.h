@@ -8,8 +8,16 @@ typedef unsigned long OSType;
 typedef struct { OSType fdType; } FInfo;
 typedef unsigned char Str255[256];
 typedef const unsigned char *ConstStr255Param;
+typedef char *Ptr;
 typedef struct {
-    struct { short ioRefNum; } ioParam;
+    struct {
+        void *ioCompletion;
+        short ioRefNum;
+        Ptr ioBuffer;
+        long ioReqCount, ioActCount;
+        short ioPosMode;
+        long ioPosOffset;
+    } ioParam;
 } ParamBlockRec;
 
 #define noErr    0
@@ -39,5 +47,6 @@ OSErr SetEOF(short ref, long eof);
 OSErr GetEOF(short ref, long *eof);
 OSErr FlushVol(const unsigned char *n, short v);
 OSErr PBFlushFileSync(ParamBlockRec *pb);
+OSErr PBWriteSync(ParamBlockRec *pb);
 
 #endif

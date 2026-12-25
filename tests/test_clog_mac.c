@@ -28,6 +28,8 @@ static int g_creates;
 static OSErr g_vref_err, g_info_err, g_geteof_err, g_read_err, g_close_err;
 /* What the last flushes were given */
 static short g_flushed_ref, g_flushed_vol;
+static void *g_completion;
+static long g_count_before;     /* ioActCount as PBWriteSync got it */
 /* What a crash would lose: each step takes only what the one before it left */
 static enum { ON_DISK, IN_CATALOGUE, IN_FILE_BUFFER } g_pending;
 /* A locked file opens, but read-only: writing and SetEOF fail */
@@ -137,6 +139,7 @@ OSErr FlushVol(const unsigned char *n, short v)
 OSErr PBFlushFileSync(ParamBlockRec *pb)
 {
     g_flushed_ref = pb->ioParam.ioRefNum;
+    g_completion = pb->ioParam.ioCompletion;
     g_flushes++;
     g_pending = IN_CATALOGUE;
     return g_flush_err;
@@ -170,6 +173,34 @@ OSErr FSWrite(short ref, long *count, const void *buf)
         if (g_pos > g_len) g_len = g_pos;
     }
     return noErr;
+}
+
+/* Leaves no byte of the stack zero, for what is not set to show */
+static void dirty_stack(void)
+{
+    volatile unsigned char junk[4096];
+    size_t i;
+
+    for (i = 0; i < sizeof(junk); i++)
+        junk[i] = 0xA5;
+}
+
+/* As FSWrite after a SetFPos, in one call */
+OSErr PBWriteSync(ParamBlockRec *pb)
+{
+    long count = pb->ioParam.ioReqCount;
+    OSErr err;
+
+    g_completion = pb->ioParam.ioCompletion;
+    g_count_before = pb->ioParam.ioActCount;
+    err = SetFPos(pb->ioParam.ioRefNum, pb->ioParam.ioPosMode,
+                  pb->ioParam.ioPosOffset);
+    if (err != noErr)
+        count = 0;
+    else
+        err = FSWrite(pb->ioParam.ioRefNum, &count, pb->ioParam.ioBuffer);
+    pb->ioParam.ioActCount = count;
+    return err;
 }
 
 static void check(int ok, const char *name)
@@ -315,6 +346,7 @@ static void test_lost_report(void)
     g_short = 4;
     g_short_writes = 1;
     CLOG_ERR("kept");           /* the report is cut, the line is not */
+    check(file_is(FIRST "[   \r" KEPT), "a line starts below a cut report");
     CLOG_ERR("kept");           /* reported */
     g_len = 0;
     g_write_err = ioErr;
@@ -389,6 +421,26 @@ static void test_each_tick(void)
     check(file_is("[      16][ERR] 1\r[      33][ERR] 2\r"
                   "[      50][ERR] 3\r[      66][ERR] 4\r"),
           "one, two, three and four ticks after the start");
+}
+
+/* The start moves up past 65535 ticks: every time must still be ticks * 50 / 3 */
+static void test_start_moves(void)
+{
+    static const unsigned long at[] =
+        { 65535, 65536, 65537, 65539, 131071, 131075, 196610, 196612 };
+    unsigned long from = g_ticks;
+    char want[400], *w = want;
+    size_t i;
+
+    check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init for long runs");
+    g_len = 0;
+    for (i = 0; i < sizeof(at) / sizeof(at[0]); i++) {
+        g_ticks = from + at[i];
+        CLOG_ERR("t");
+        w += sprintf(w, "[%8lu][ERR] t\r", at[i] * 50UL / 3UL);
+    }
+    clog_shutdown();
+    check(file_is(want), "times stay exact as the start moves up");
 }
 
 /* clog_init must say no, and leave nothing open or written */
@@ -788,7 +840,10 @@ int main(void)
     check(g_writes == 0 && g_flushes == 0,
           "lines below the level cost no disk work");
 
+    dirty_stack();
     CLOG_WARN("careful %d", 3);
+    check(g_completion == NULL, "no completion routine for the flush to call");
+    check(g_count_before == 0, "the count starts at 0, not as the stack held it");
     CLOG_ERR("broken %d", 4);
     check(g_writes == 2 && g_flushes == 2, "warnings and errors are flushed");
     g_file[g_len] = '\0';
@@ -809,6 +864,7 @@ int main(void)
     test_lost_report();
     test_long_uptime();
     test_each_tick();
+    test_start_moves();
     test_errors();
     test_write_errors();
     test_flush_modes();
