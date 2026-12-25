@@ -977,21 +977,80 @@ static int lost_after_fsync_error(int error)
 static void test_bad_calls(void)
 {
     static char full[242];
-    const char *volatile none = NULL;
+    const char *volatile none = NULL; /* cppcheck-suppress unreadVariable */
     char buf[2048];
-    int n = -1;
+    volatile int n = -1;
 
     memset(full, 'x', 239);
     strcpy(full + 239, "%n");
     clog_set_file("test_bad.log");
     clog_init("TestApp", CLOG_LVL_INFO);
-    CLOG_ERR(none);
+    CLOG_ERR(none, 0);    /* clang warns of a bare one */
     CLOG_ERR(full, &n);
+    CLOG_ERR("%s%n", full, &n);     /* nor after a string that fills it */
     clog_shutdown();
     read_file("test_bad.log", buf, (int)sizeof(buf));
     remove("test_bad.log");
     check(n == -1, "a conversion past the line's end is not read");
-    check(strlen(buf) == 256, "a NULL format is dropped");
+    check(strlen(buf) == 512, "a NULL format is dropped");
+}
+
+/* %s, %d, %u, %ld and %lu are formatted by clog itself: each line must be what
+   the library would have made of it */
+enum { POSIX_BUF = 256 };       /* CLOG_BUF_SIZE of clog_posix.c */
+static char seen[POSIX_BUF];
+
+static void see(const char *msg, int len, void *user_data)
+{
+    (void)user_data;
+    memcpy(seen, msg + 16, (size_t)len - 16 + 1);       /* past the prefix */
+}
+
+static void is_line(const char *want)
+{
+    check(strcmp(seen, want) == 0, "formatted as the library does");
+    seen[0] = '\0';
+}
+
+static void test_formats(void)
+{
+    static char pad[300];
+    char want[600];
+    const char *volatile none = NULL; /* cppcheck-suppress unreadVariable */
+    int room = POSIX_BUF - 16, left;
+
+    clog_set_file("test_fmt.log");
+    clog_set_network_sink(see, NULL);
+    clog_init("TestApp", CLOG_LVL_INFO);
+    CLOG_ERR("%s=%d, %ld!", "a", -12, -123456789L);
+    is_line("a=-12, -123456789!");
+    CLOG_ERR("%u %lu %d %d", 4000000000U, 4000000001UL, 0, 70000);
+    is_line("4000000000 4000000001 0 70000");
+    CLOG_ERR("%ld %ld %d", LONG_MIN, LONG_MAX, INT_MIN);
+    (void)sprintf(want, "%ld %ld %d", LONG_MIN, LONG_MAX, INT_MIN);
+    is_line(want);
+    CLOG_ERR("%s|%s", "", none);
+    is_line("|(null)");
+    CLOG_ERR("%d %5d|%-3s|%x %s %%", 1, 2, "b", 255, "c");
+    is_line("1     2|b  |ff c %");
+    CLOG_ERR("%s %lx %c", "d", 255UL, 'e');
+    is_line("d ff e");
+    /* cut at every place: in a number, a word, text and the library's part */
+    for (left = 0; left < 12; left++) {
+        memset(pad, 'x', sizeof(pad));
+        pad[room - 1 - left] = '\0';
+        CLOG_ERR("%s%d.%s", pad, -4567, "word");
+        (void)sprintf(want, "%s%d.%s", pad, -4567, "word");
+        want[room - 1] = '\0';
+        is_line(want);
+        CLOG_ERR("%s%5d tail", pad, 42);
+        (void)sprintf(want, "%s%5d tail", pad, 42);
+        want[room - 1] = '\0';
+        is_line(want);
+    }
+    clog_shutdown();
+    clog_set_network_sink(NULL, NULL);
+    remove("test_fmt.log");
 }
 
 static void test_fsync_errors(void)
@@ -1199,6 +1258,7 @@ int main(void)
     test_append_line_ends();
     test_fsync_errors();
     test_bad_calls();
+    test_formats();
     test_sink_lifetime();
     test_stamp_lifetime();
     test_long_line();

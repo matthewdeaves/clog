@@ -1,5 +1,5 @@
 /* clog_mac.c — Classic Mac and Carbon: File Manager, ms from TickCount() */
-/* Retro68 newlib needs C99 visibility for vsnprintf */
+/* (Retro68's newlib needs C99 visibility for vsnprintf) */
 #define _ISOC99_SOURCE
 
 #define CLOG_BUF_SIZE 384               /* prefix and about 350 of message */
@@ -14,8 +14,7 @@ static struct {
     short             ref_num, vref;    /* the file and its volume */
 } clog_state;
 
-/* Create the file, or check it is text (to truncate an application destroys its
-   PowerPC code), and open it.  Carbon's HFS calls: 0, 0 is this folder. */
+/* Create or open a TEXT file only: truncating an application destroys it */
 static OSErr open_log(ConstStr255Param pname)
 {
     OSErr err;
@@ -34,7 +33,6 @@ static OSErr open_log(ConstStr255Param pname)
         return err;
     if (info.fdType != 'TEXT')
         return dupFNErr;
-
 #if TARGET_API_MAC_CARBON
     return HOpenDF(0, 0, pname, fsRdWrPerm, &clog_state.ref_num);
 #else
@@ -49,7 +47,6 @@ static OSErr mark_run(const char *app_name)
     char last = '\r';
     long count = 1, size, len;
     OSErr err;
-
     /* Was the last line cut?  On failure stop, or the mark would overwrite */
     err = GetEOF(clog_state.ref_num, &size);
     if (err == noErr && size > 0) {     /* an empty file refuses the seek */
@@ -80,12 +77,11 @@ static int clog_port_open(const char *app_name)
         fname = default_name;
     }
 
-    len = strlen(fname);    /* a cut name could be another file's */
-    if (len > 255)
+    len = strlen(fname);
+    if (len > 255)      /* a cut name could be another file's */
         return -1;
     pname[0] = (unsigned char)len;
     memcpy(&pname[1], fname, len);
-
     if (open_log(pname) != noErr)
         return -1;
     /* The volume is for FlushVol.  Then append, or empty the file. */
@@ -102,16 +98,14 @@ static int clog_port_open(const char *app_name)
     return 0;
 }
 
-/* Ticks * 50 / 3; wraps after 49.7 days.  A 68000 divides 16 bits itself, far
-   sooner than the library 32: every 18 minutes the start moves up to now */
+/* Ticks * 50 / 3 (wraps at 49.7 days), divided in 16 bits: the start moves up */
 static unsigned long clog_port_ms(void)
 {
     static const unsigned char rest_ms[3] = { 0, 16, 33 };
-    unsigned long t = TickCount() - clog_state.start_ticks, threes;
+    unsigned long t = TickCount() - clog_state.start_ticks;
     unsigned short q;
-
     if (t >= 0x10000UL) {
-        threes = t / 3UL;
+        unsigned long threes = t / 3UL;
         clog_state.base_ms += threes * 50UL;
         clog_state.start_ticks += threes * 3UL;
         t -= threes * 3UL;
@@ -124,7 +118,6 @@ static int clog_port_put(const char *line, int len, int how)
 {
     ParamBlockRec pb;
     int failed = 0;
-
     /* at the end, in one call: on PPC, MacTCP async I/O can move the mark */
     pb.ioParam.ioCompletion = NULL;     /* not what the stack held */
     pb.ioParam.ioRefNum = clog_state.ref_num;

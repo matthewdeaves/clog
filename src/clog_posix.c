@@ -1,13 +1,11 @@
 /* clog_posix.c — POSIX: stdio to stderr or a file, ms from gettimeofday() */
-
-/* For vsnprintf, gettimeofday, fsync on old libraries; on Darwin it hides fsync */
+/* For old libraries' vsnprintf, gettimeofday, fsync; on Darwin it hides fsync */
 #if !defined(__APPLE__) && !defined(_XOPEN_SOURCE)
 #define _XOPEN_SOURCE 600
 #endif
 
 #define CLOG_BUF_SIZE 256
 #define CLOG_EOL "\n"
-
 #include "clog_common.h"
 #include <errno.h>
 #include <unistd.h>
@@ -23,9 +21,7 @@ static struct {
 static const char *cut_line(FILE *fp, const char *path)
 {
     int last = '\n';
-
-    /* some libraries open "a" at the start.  ftell: 0, empty or a pipe (which
-       could block); -1, too long for a long */
+    /* "a" may open at the start.  ftell 0: empty, or a pipe (it could block) */
     if (fseek(fp, 0L, SEEK_END) == 0 &&  /* mull-ignore: cxx_replace_scalar_call_zr */
         ftell(fp) != 0) {
         FILE *in = fopen(path, "r");
@@ -43,7 +39,6 @@ static const char *cut_line(FILE *fp, const char *path)
 static int clog_port_open(const char *app_name)
 {
     FILE *fp = stderr;
-
     gettimeofday(&clog_state.last, NULL);
     clog_state.ms = 0;
     if (clog_cfg.custom_file != NULL) {
@@ -67,7 +62,6 @@ static unsigned long clog_port_ms(void)
 {
     struct timeval now;
     long sec, ms;
-
     gettimeofday(&now, NULL);
     sec = now.tv_sec - clog_state.last.tv_sec;
     ms = now.tv_usec / 1000 - clog_state.last.tv_usec / 1000;

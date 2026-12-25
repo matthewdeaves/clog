@@ -112,7 +112,7 @@ the jump to every later line.
 
 Without flushing, the last lines can be lost in a crash, so while you are hunting
 one, use `CLOG_FLUSH_ALL`. On a Classic Mac it can be more than the last lines:
-`FSWrite` alone does not promise that any byte, or the file's new length, reaches
+a write alone does not promise that any byte, or the file's new length, reaches
 the disk (Inside Macintosh IV).
 
 ```c
@@ -124,7 +124,7 @@ replaces it.
 
 | Mode | Classic Mac | POSIX |
 |------|-------------|-------|
-| `CLOG_FLUSH_NONE` (default) | `FSWrite` only | stdio buffering; stderr appears at once |
+| `CLOG_FLUSH_NONE` (default) | one `PBWrite` | stdio buffering; stderr appears at once |
 | `CLOG_FLUSH_ALL` | also `PBFlushFileSync` and `FlushVol` for every line | also `fflush` and, for a file, `fsync` for every line |
 | `CLOG_FLUSH_ERRORS` | the same, for ERR and WARN | the same, for ERR and WARN |
 
@@ -228,16 +228,17 @@ game's tick in the record if you need when each thing happened. With
 
 clog takes no heap of its own, but the C library may: stdio on POSIX, and Retro68's
 `vsnprintf` for a `%f`, `%e` or `%g`. On a 68000 such a number also costs about 11
-ms, 14 times plain text, so log a whole number (tenths, say) instead. The only sizeable static is
+ms, 18 times plain text, so log a whole number (tenths, say) instead. The only sizeable static is
 the line buffer: 256 bytes on POSIX, 384 on a Classic Mac. So a line, stamp and
 prefix included, holds at most 255 characters on POSIX and 383 on a Classic Mac, plus
 its line ending; a longer one is cut without a mark. On a 68000, clog's own
 functions use about 300 bytes of stack for a log call; the C library's
 `vsnprintf`, which formats the line, and your network sink need more.
 
-The library itself is about 2.5 KB of code and static data on a 68k, built with
-`-Os`. Text up to the first `%` is copied and only the rest goes to `vsnprintf`,
-so on a slow Mac a line without a `%` is much the cheapest
+The library itself is about 3 KB of code and static data on a 68k, built with
+`-Os`. Text, `%s`, `%d`, `%u`, `%ld` and `%lu` are formatted by clog itself; from
+the first conversion of any other kind, a width or a `%%` included, the rest of
+the line goes to `vsnprintf`, which costs a slow Mac far more
 ([figures](../tests/cycles.txt)).
 
 ## Building for Classic Mac
