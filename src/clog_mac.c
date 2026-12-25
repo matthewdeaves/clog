@@ -4,16 +4,14 @@
 
 #define CLOG_BUF_SIZE 384               /* prefix and about 350 of message */
 #define CLOG_EOL "\r"                   /* the Mac line ending */
-
 #include "clog_common.h"
 #include <Devices.h>                    /* PBWriteSync */
 #include <Files.h>
 #include <Timer.h>
 
 static struct {
-    unsigned long     start_ticks;
-    short             ref_num;
-    short             vref;             /* the log's volume */
+    unsigned long     start_ticks, base_ms;
+    short             ref_num, vref;    /* the file and its volume */
 } clog_state;
 
 /* Create the file, or check it is text (to truncate an application destroys its
@@ -22,7 +20,6 @@ static OSErr open_log(ConstStr255Param pname)
 {
     OSErr err;
     FInfo info;
-
     info.fdType = 'TEXT';               /* as a new file is */
 #if TARGET_API_MAC_CARBON
     err = HCreate(0, 0, pname, 'CLog', 'TEXT');
@@ -77,8 +74,7 @@ static int clog_port_open(const char *app_name)
     OSErr err;
     size_t len;
 
-    /* not the application's own name */
-    fname = clog_cfg.custom_file;
+    fname = clog_cfg.custom_file;       /* not the application's own name */
     if (fname == NULL) {
         (void)snprintf(default_name, sizeof(default_name), "%.27s Log", app_name);
         fname = default_name;
@@ -92,7 +88,6 @@ static int clog_port_open(const char *app_name)
 
     if (open_log(pname) != noErr)
         return -1;
-
     /* The volume is for FlushVol.  Then append, or empty the file. */
     err = GetVRefNum(clog_state.ref_num, &clog_state.vref);
     if (err == noErr)
@@ -103,16 +98,26 @@ static int clog_port_open(const char *app_name)
         return -1;
     }
 
-    clog_state.start_ticks = TickCount();
+    clog_state.start_ticks = TickCount(), clog_state.base_ms = 0;
     return 0;
 }
 
-/* Ticks * 50 / 3 in one division (slow on a 68000); wraps after 49.7 days */
+/* Ticks * 50 / 3; wraps after 49.7 days.  A 68000 divides 16 bits itself, far
+   sooner than the library 32: every 18 minutes the start moves up to now */
 static unsigned long clog_port_ms(void)
 {
     static const unsigned char rest_ms[3] = { 0, 16, 33 };
-    unsigned long t = TickCount() - clog_state.start_ticks, q = t / 3UL;
-    return q * 50UL + rest_ms[t - q * 3UL];
+    unsigned long t = TickCount() - clog_state.start_ticks, threes;
+    unsigned short q;
+
+    if (t >= 0x10000UL) {
+        threes = t / 3UL;
+        clog_state.base_ms += threes * 50UL;
+        clog_state.start_ticks += threes * 3UL;
+        t -= threes * 3UL;
+    }
+    q = (unsigned short)((unsigned short)t / 3u);       /* divu.w, mulu.w */
+    return clog_state.base_ms + q * 50UL + rest_ms[(unsigned short)t - q * 3u];
 }
 
 static int clog_port_put(const char *line, int len, int how)
@@ -147,8 +152,7 @@ static int clog_port_drain(void)        /* clog holds no bytes back */
     return 0;
 }
 
-/* A failure here has nowhere to be told: a Mac shows nothing */
-static void clog_port_close(void)
+static void clog_port_close(void)       /* a Mac has nowhere to tell a failure */
 {
     FSClose(clog_state.ref_num);
     FlushVol(NULL, clog_state.vref);

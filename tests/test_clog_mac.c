@@ -421,6 +421,26 @@ static void test_each_tick(void)
           "one, two, three and four ticks after the start");
 }
 
+/* The start moves up past 65535 ticks: every time must still be ticks * 50 / 3 */
+static void test_start_moves(void)
+{
+    static const unsigned long at[] =
+        { 65535, 65536, 65537, 65539, 131071, 131075, 196610, 196612 };
+    unsigned long from = g_ticks;
+    char want[400], *w = want;
+    size_t i;
+
+    check(clog_init("MacTest", CLOG_LVL_WARN) == 0, "init for long runs");
+    g_len = 0;
+    for (i = 0; i < sizeof(at) / sizeof(at[0]); i++) {
+        g_ticks = from + at[i];
+        CLOG_ERR("t");
+        w += sprintf(w, "[%8lu][ERR] t\r", at[i] * 50UL / 3UL);
+    }
+    clog_shutdown();
+    check(file_is(want), "times stay exact as the start moves up");
+}
+
 /* clog_init must say no, and leave nothing open or written */
 static void refused(const char *name)
 {
@@ -841,6 +861,7 @@ int main(void)
     test_lost_report();
     test_long_uptime();
     test_each_tick();
+    test_start_moves();
     test_errors();
     test_write_errors();
     test_flush_modes();

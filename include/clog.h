@@ -22,17 +22,17 @@ typedef enum {
 #define CLOG_FLUSH_ERRORS 2  /* Flush to disk for ERR and WARN only */
 
 /* Drops lines less severe than level.  Returns 0, or -1 if the file cannot be
- * opened or set up: check, as log calls then do nothing.  Shuts down an open
- * log first, even if app_name is NULL (-1).  Replaces the last log.
- * Classic Mac: default "<app_name> Log"; a file not TEXT is refused. */
+ * opened or set up: check, as log calls then do nothing.  Shuts an open log
+ * first, even if app_name is NULL (-1).  Replaces the last log.  Classic Mac:
+ * default "<app_name> Log"; a file not TEXT is refused. */
 int         clog_init(const char *app_name, ClogLevel level);
 /* Closes the file: call before you quit.  On POSIX, stderr says if its end may
  * be missing; a Classic Mac cannot. */
 void        clog_shutdown(void);
 
-/* Call before clog_init: while a log is open they return -1, as clog_set_flush
- * does for an unknown mode.  clog_set_file keeps the pointer, which must stay
- * valid for every later clog_init; NULL is the default (POSIX: stderr). */
+/* Call before clog_init: with a log open they return -1, as clog_set_flush does
+ * for an unknown mode.  clog_set_file keeps the pointer, which must stay valid
+ * for every later clog_init; NULL is the default (POSIX: stderr). */
 int         clog_set_file(const char *filename);
 int         clog_set_append(int enable);  /* 1: keep the log, add a run mark */
 int         clog_set_flush(int mode);

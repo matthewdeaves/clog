@@ -8,7 +8,6 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
-
 static struct {
     ClogLevel         min_level;
     int               initialized;      /* 2: a sink has had a line */
@@ -21,12 +20,10 @@ static struct {
     void             *net_sink_data;
 } clog_cfg;
 static const char *clog_stamp = "";     /* before each line */
-
 /* How far a line must get: handed over, out of the library's buffer, on disk */
 enum { CLOG_PUT_PLAIN, CLOG_PUT_CHECK, CLOG_PUT_DISK };
 enum { STAMP_MAX = 31, DIGITS = 20, TAG_LEN = 7,       /* of clog_prefix */
        PREFIX_MAX = STAMP_MAX + 1 + DIGITS + TAG_LEN };
-
 /* The backend: open marks a new run and starts the clock.  All that can fail
    return 0 or -1, setting clog_cfg.torn if part of a line is out */
 static int clog_port_open(const char *app_name);
@@ -34,7 +31,6 @@ static unsigned long clog_port_ms(void);
 static int clog_port_put(const char *line, int len, int how);
 static int clog_port_drain(void);
 static void clog_port_close(void);
-
 /* Appending: between runs, after a line ending if the file needs one */
 #define CLOG_RUN_MARK "%s--- new run: %.31s ---" CLOG_EOL
 
@@ -110,7 +106,7 @@ static int clog_prefix(char *to, unsigned long ms, const char *tag)
     return (int)(p + TAG_LEN - to);
 }
 
-/* Own buffer: a sink that shuts the log down is still reading the line's */
+/* Its own buffer: a sink that shuts the log down still reads the line's */
 static void clog_report_lost(unsigned long ms)
 {
     /* a line ending, the prefix, the words and the count's 11 */
