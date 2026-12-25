@@ -16,7 +16,7 @@ add_subdirectory(../.. clog)
 
 # clog gives this project its library and no name of its own without CLOG_
 get_cmake_property(cached CACHE_VARIABLES)
-list(FILTER cached EXCLUDE REGEX "^(_?CMAKE_|CLOG_|CONSUMER_|consumer_)")
+list(FILTER cached EXCLUDE REGEX "^(_?CMAKE_|RETRO68_|CLOG_|CONSUMER_|consumer_)")
 if(cached)
     message(FATAL_ERROR "clog puts into the cache of a project: ${cached}")
 endif()
@@ -29,6 +29,13 @@ if(CONSUMER_SETS)
     if(NOT level STREQUAL "CLOG_MIN_LEVEL=2" OR TARGET test_clog)
         message(FATAL_ERROR "clog drops what a project sets: ${level}")
     endif()
+endif()
+
+# enable_testing() in clog would write a CTestTestfile.cmake into a project's
+# build tree.  The file comes after this one is read; its cause is seen here
+get_directory_property(testing DIRECTORY ../.. DEFINITION CMAKE_TESTING_ENABLED)
+if(testing)
+    message(FATAL_ERROR "clog enables testing in a project that adds it")
 endif()
 
 # A user's newer compiler must not stop over a warning in clog

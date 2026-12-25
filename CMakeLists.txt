@@ -30,10 +30,8 @@ else()
 endif()
 
 # Static library
-if(NOT TARGET clog)
-    add_library(clog STATIC ${CLOG_PLATFORM_SRC})
-    target_include_directories(clog PUBLIC include)
-endif()
+add_library(clog STATIC ${CLOG_PLATFORM_SRC})
+target_include_directories(clog PUBLIC include)
 
 # Compile levels less severe than this out of clog's users (empty keeps all
 # four).  A release build passes -DCLOG_MIN_LEVEL=2: warnings and errors only,
