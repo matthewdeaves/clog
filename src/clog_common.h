@@ -15,7 +15,7 @@ static struct {
     const char       *custom_file;
     int               append;
     int               flush_mode;
-    int               lost;             /* lines the file did not take */
+    unsigned          lost;             /* lines the file did not take */
     int               torn;             /* and one may be partly written */
     ClogNetworkSink   net_sink;
     void             *net_sink_data;
@@ -27,8 +27,8 @@ enum { CLOG_PUT_PLAIN, CLOG_PUT_CHECK, CLOG_PUT_DISK };
 enum { STAMP_MAX = 31, DIGITS = 20, TAG_LEN = 7,       /* of clog_prefix */
        PREFIX_MAX = STAMP_MAX + 1 + DIGITS + TAG_LEN };
 
-/* The backend.  port_open also marks a new run and starts the clock.  All that
-   can fail return 0 or -1, setting clog_cfg.torn if part of a line is out. */
+/* The backend: open marks a new run and starts the clock.  All that can fail
+   return 0 or -1, setting clog_cfg.torn if part of a line is out */
 static int clog_port_open(const char *app_name);
 static unsigned long clog_port_ms(void);
 static int clog_port_put(const char *line, int len, int how);
@@ -113,7 +113,7 @@ static int clog_prefix(char *to, unsigned long ms, const char *tag)
 /* Own buffer: a sink that shuts the log down is still reading the line's */
 static void clog_report_lost(unsigned long ms)
 {
-    /* a line ending, the prefix, the words and an int's 11 */
+    /* a line ending, the prefix, the words and the count's 11 */
     char line[1 + PREFIX_MAX + sizeof("clog: lines lost: " CLOG_EOL) + 11];
     int len = 0;
 
@@ -121,10 +121,12 @@ static void clog_report_lost(unsigned long ms)
         line[len++] = CLOG_EOL[0];
     len += clog_prefix(line + len, ms, tags[CLOG_LVL_WARN]);
     len += snprintf(line + len, sizeof(line) - (size_t)len,  /* mull-ignore: cxx_sub_to_add, fits */
-                    "clog: lines lost: %d" CLOG_EOL, clog_cfg.lost);
+                    "clog: lines lost: %u" CLOG_EOL, clog_cfg.lost);
     if (clog_port_put(line, len, clog_cfg.flush_mode ? CLOG_PUT_DISK
                       : CLOG_PUT_CHECK) == 0)   /* on disk, as a warning is */
         clog_cfg.lost = clog_cfg.torn = 0;
+    else if (clog_cfg.torn && clog_port_put(CLOG_EOL, 1, CLOG_PUT_PLAIN) == 0)
+        clog_cfg.torn = 0;
 }
 
 int clog_init(const char *app_name, ClogLevel level)
@@ -132,10 +134,8 @@ int clog_init(const char *app_name, ClogLevel level)
     if (clog_cfg.initialized)
         clog_shutdown();
 
-    if (app_name == NULL)
-        return -1;
     clog_cfg.min_level = level;
-    if (clog_port_open(app_name) != 0)
+    if (app_name == NULL || clog_port_open(app_name) != 0)
         return -1;
     clog_cfg.lost = clog_cfg.torn = 0;
     clog_cfg.initialized = 1;
@@ -167,7 +167,7 @@ static int clog_body(char *to, int room, const char *fmt, va_list ap)
     for (s = fmt; room > 1 && *s != '\0' && *s != '%'; s++, room--)
         *to++ = *s;
     body = (int)(s - fmt);
-    if (*s != '%')
+    if (*s != '%' || room <= 1)
         return body;
     rest = vsnprintf(to, (size_t)room, s, ap);
     return rest < 0 ? body : body + (rest < room ? rest : room - 1);  /* mull-ignore: cxx_lt_to_le, same */
@@ -181,7 +181,7 @@ void clog_write(ClogLevel level, const char *fmt, ...)
     va_list ap;
     int len, how;
 
-    if (level > clog_cfg.min_level || !clog_cfg.initialized || in_write)
+    if (level > clog_cfg.min_level || !clog_cfg.initialized || in_write || !fmt)
         return;
     in_write = 1;
     ms = clog_port_ms();

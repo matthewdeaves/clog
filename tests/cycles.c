@@ -17,7 +17,7 @@ static unsigned long sTicks;
 
 /* The heap that newlib's printf takes for a %f, and counts here */
 static char sHeap[4096];
-static unsigned sHeapUsed;
+static unsigned sHeapUsed, sHeapMark;   /* never reset: newlib keeps blocks */
 struct _reent;
 void *_malloc_r(struct _reent *r, size_t n);
 void *_calloc_r(struct _reent *r, size_t n, size_t each);
@@ -79,14 +79,14 @@ static void Counts(void)
         Figure(", PBFlushFile ", sFlushes);
         Figure(", FlushVol ", sVolFlushes);
     }
-    if (sHeapUsed)
-        Figure(", heap bytes ", sHeapUsed);
+    if (sHeapUsed != sHeapMark)
+        Figure(", heap bytes ", sHeapUsed - sHeapMark);
 }
 
 #define COST(name, call) \
     do { \
         unsigned from; \
-        sWrites = sSeeks = sFlushes = sVolFlushes = sHeapUsed = 0; \
+        sWrites = sSeeks = sFlushes = sVolFlushes = 0; sHeapMark = sHeapUsed; \
         from = (unsigned)Ask(3, 0); \
         call; \
         from = (unsigned)Ask(3, 0) - from - sEmpty; \

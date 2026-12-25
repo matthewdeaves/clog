@@ -28,6 +28,7 @@ static int g_creates;
 static OSErr g_vref_err, g_info_err, g_geteof_err, g_read_err, g_close_err;
 /* What the last flushes were given */
 static short g_flushed_ref, g_flushed_vol;
+static void *g_completion;
 /* What a crash would lose: each step takes only what the one before it left */
 static enum { ON_DISK, IN_CATALOGUE, IN_FILE_BUFFER } g_pending;
 /* A locked file opens, but read-only: writing and SetEOF fail */
@@ -137,6 +138,7 @@ OSErr FlushVol(const unsigned char *n, short v)
 OSErr PBFlushFileSync(ParamBlockRec *pb)
 {
     g_flushed_ref = pb->ioParam.ioRefNum;
+    g_completion = pb->ioParam.ioCompletion;
     g_flushes++;
     g_pending = IN_CATALOGUE;
     return g_flush_err;
@@ -170,6 +172,16 @@ OSErr FSWrite(short ref, long *count, const void *buf)
         if (g_pos > g_len) g_len = g_pos;
     }
     return noErr;
+}
+
+/* Leaves no byte of the stack zero, for what is not set to show */
+static void dirty_stack(void)
+{
+    volatile unsigned char junk[4096];
+    size_t i;
+
+    for (i = 0; i < sizeof(junk); i++)
+        junk[i] = 0xA5;
 }
 
 static void check(int ok, const char *name)
@@ -315,6 +327,7 @@ static void test_lost_report(void)
     g_short = 4;
     g_short_writes = 1;
     CLOG_ERR("kept");           /* the report is cut, the line is not */
+    check(file_is(FIRST "[   \r" KEPT), "a line starts below a cut report");
     CLOG_ERR("kept");           /* reported */
     g_len = 0;
     g_write_err = ioErr;
@@ -788,7 +801,9 @@ int main(void)
     check(g_writes == 0 && g_flushes == 0,
           "lines below the level cost no disk work");
 
+    dirty_stack();
     CLOG_WARN("careful %d", 3);
+    check(g_completion == NULL, "no completion routine for the flush to call");
     CLOG_ERR("broken %d", 4);
     check(g_writes == 2 && g_flushes == 2, "warnings and errors are flushed");
     g_file[g_len] = '\0';

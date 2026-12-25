@@ -9,7 +9,7 @@ typedef struct { OSType fdType; } FInfo;
 typedef unsigned char Str255[256];
 typedef const unsigned char *ConstStr255Param;
 typedef struct {
-    struct { short ioRefNum; } ioParam;
+    struct { void *ioCompletion; short ioRefNum; } ioParam;
 } ParamBlockRec;
 
 #define noErr    0

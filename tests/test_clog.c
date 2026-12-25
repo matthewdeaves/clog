@@ -36,6 +36,8 @@ static int fsync_errno = 0;   /* fsync fails with this */
 static int fflush_fails = 0;  /* this many calls report failure */
 static int fclose_fails = 0;  /* the next close reports failure */
 static int fwrite_fails = 0;  /* the next write takes nothing */
+static int ftell_fails = 0;   /* the next ftell reports EOVERFLOW */
+static int fopen_r_fails = 0; /* the next fopen to read is refused */
 /* non-zero: the clock stands at this, so that a test's times are its own */
 static long fixed_sec = 0;
 static long fixed_usec = 0;
@@ -51,6 +53,10 @@ int fake_fflush(FILE *fp);
 int fake_fclose(FILE *fp);
 /* cppcheck-suppress unusedFunction */
 size_t fake_fwrite(const void *data, size_t size, size_t n, FILE *fp);
+/* cppcheck-suppress unusedFunction */
+long fake_ftell(FILE *fp);
+/* cppcheck-suppress unusedFunction */
+FILE *fake_fopen(const char *path, const char *mode);
 
 int fake_gettimeofday(struct timeval *tv, void *tz)
 {
@@ -72,6 +78,8 @@ int fake_fsync(int fd)
     fsyncs++;
     if (fsync_errno) {
         errno = fsync_errno;
+        if (errno == EINTR)         /* one signal, then it goes through */
+            fsync_errno = 0;
         return -1;
     }
     return 0;
@@ -107,6 +115,27 @@ size_t fake_fwrite(const void *data, size_t size, size_t n, FILE *fp)
         return 0;
     }
     return fwrite(data, size, n, fp);
+}
+
+/* As on a 32-bit system, for a file of 2 GiB or more */
+long fake_ftell(FILE *fp)
+{
+    if (ftell_fails) {
+        ftell_fails = 0;
+        errno = EOVERFLOW;
+        return -1L;
+    }
+    return ftell(fp);
+}
+
+FILE *fake_fopen(const char *path, const char *mode)
+{
+    if (fopen_r_fails && mode[0] == 'r') {
+        fopen_r_fails = 0;
+        errno = EACCES;
+        return NULL;
+    }
+    return fopen(path, mode);
 }
 
 static void check(int condition, const char *name)
@@ -732,8 +761,8 @@ static void test_lost_report(void)
     CLOG_ERR("short");          /* lost, perhaps torn */
     CLOG_ERR("next");
     check(strcmp(unstamped("test_report.log"),
-                 "[][ERR] one\n" LOST1 "[][ERR] two\n"
-                 "\n" LOST1 "[][ERR] three\n[][ERR] four\n"
+                 "[][ERR] one\n" LOST1 "\n[][ERR] two\n"
+                 LOST1 "[][ERR] three\n[][ERR] four\n"
                  LOST1 "[][ERR] five\n[][ERR] six\n"
                  "\n" LOST1 "[][ERR] seven\n"
                  "\n" LOST1 "[][ERR] next\n") == 0,
@@ -847,6 +876,13 @@ static void test_append_line_ends(void)
     /* root reads it all the same, and sees the cut */
     check(appends("cut li", "cut li\n--- new run: TestApp ---\n", 0200),
           "a log that cannot be read is not glued to");
+    /* root can read anything, so the refusal is faked too */
+    fopen_r_fails = 1;
+    check(appends("whole\n", "whole\n\n--- new run: TestApp ---\n", 0600),
+          "and gets a line ending, needed or not");
+    ftell_fails = 1;
+    check(appends("cut li", "cut li\n--- new run: TestApp ---\n", 0600),
+          "nor is one whose length does not fit a long");
     check(open_fds() == fds, "reading the last line leaves nothing open");
 }
 
@@ -936,12 +972,35 @@ static int lost_after_fsync_error(int error)
     return note == NULL ? 0 : atoi(note + strlen("clog: lines lost: "));
 }
 
+/* A NULL format logs nothing; a conversion with no room is not read (glibc
+   stores through %n even when it can write nothing) */
+static void test_bad_calls(void)
+{
+    static char full[242];
+    const char *volatile none = NULL;
+    char buf[2048];
+    int n = -1;
+
+    memset(full, 'x', 239);
+    strcpy(full + 239, "%n");
+    clog_set_file("test_bad.log");
+    clog_init("TestApp", CLOG_LVL_INFO);
+    CLOG_ERR(none);
+    CLOG_ERR(full, &n);
+    clog_shutdown();
+    read_file("test_bad.log", buf, (int)sizeof(buf));
+    remove("test_bad.log");
+    check(n == -1, "a conversion past the line's end is not read");
+    check(strlen(buf) == 256, "a NULL format is dropped");
+}
+
 static void test_fsync_errors(void)
 {
     check(lost_after_fsync_error(EIO) == 1, "a failed fsync counts the line");
     check(lost_after_fsync_error(EINVAL) == 0 &&
           lost_after_fsync_error(ENOTSUP) == 0,
           "a file that cannot be synced loses nothing");
+    check(lost_after_fsync_error(EINTR) == 0, "an interrupted fsync goes on");
 }
 
 /* The sink stays set across clog_shutdown and clog_init until NULL */
@@ -1139,6 +1198,7 @@ int main(void)
     test_lost_at_end();
     test_append_line_ends();
     test_fsync_errors();
+    test_bad_calls();
     test_sink_lifetime();
     test_stamp_lifetime();
     test_long_line();

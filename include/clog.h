@@ -41,10 +41,10 @@ int         clog_set_flush(int mode);
 int         clog_set_level(ClogLevel level);
 
 /* Network sink: fn gets each logged line, without its ending, before the file
- * does (run mark and lost-line reports are not sent).  msg, len long and NUL
- * terminated, is valid during the call.  Log calls inside fn are dropped; after
- * clog_shutdown or clog_init inside it, the line is not written.  NULL removes
- * fn, which clog_shutdown does not: do so before its socket or data goes away. */
+ * does (not the run mark or lost-line reports).  msg, len long and NUL ended,
+ * is valid during the call.  Log calls in fn are dropped; after clog_shutdown
+ * or clog_init in it the line is not written.  fn must return (no longjmp or
+ * C++ exception).  clog_shutdown keeps fn: set NULL before its data goes. */
 typedef void (*ClogNetworkSink)(const char *msg, int len, void *user_data);
 void        clog_set_network_sink(ClogNetworkSink fn, void *user_data);
 

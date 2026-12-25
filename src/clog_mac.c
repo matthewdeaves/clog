@@ -15,8 +15,8 @@ static struct {
     short             vref;             /* the log's volume */
 } clog_state;
 
-/* Create the file, or check it is text (truncating an application would destroy
-   its PowerPC code), and open it.  Carbon's HFS calls: 0, 0 is this folder. */
+/* Create the file, or check it is text (to truncate an application destroys its
+   PowerPC code), and open it.  Carbon's HFS calls: 0, 0 is this folder. */
 static OSErr open_log(ConstStr255Param pname)
 {
     OSErr err;
@@ -83,8 +83,7 @@ static int clog_port_open(const char *app_name)
         fname = default_name;
     }
 
-    /* As a Pascal string.  A cut name could be another file's. */
-    len = strlen(fname);
+    len = strlen(fname);    /* a cut name could be another file's */
     if (len > 255)
         return -1;
     pname[0] = (unsigned char)len;
@@ -132,6 +131,7 @@ static int clog_port_put(const char *line, int len, int how)
 
     /* file buffer and catalogue: both, to be on disk (Inside Macintosh IV) */
     if (how == CLOG_PUT_DISK) {
+        pb.ioParam.ioCompletion = NULL;     /* not what the stack held */
         pb.ioParam.ioRefNum = clog_state.ref_num;
         if (PBFlushFileSync(&pb) != noErr)
             failed = -1;    /* mull-ignore: cxx_assign_const, only != 0 is asked */
@@ -141,8 +141,7 @@ static int clog_port_put(const char *line, int len, int how)
     return failed;
 }
 
-/* FSWrite has all the bytes: clog holds none back */
-static int clog_port_drain(void)
+static int clog_port_drain(void)        /* clog holds no bytes back */
 {
     return 0;
 }

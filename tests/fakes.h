@@ -5,3 +5,5 @@
 #pragma redefine_extname fflush fake_fflush
 #pragma redefine_extname fclose fake_fclose
 #pragma redefine_extname fwrite fake_fwrite
+#pragma redefine_extname ftell fake_ftell
+#pragma redefine_extname fopen fake_fopen
