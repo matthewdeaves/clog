@@ -82,6 +82,8 @@ but a program of the owner's that is not on this machine calls it.
   its own line, the Mac's flush passes no stray completion routine, an
   interrupted `fsync` is tried again, a NULL format is dropped, a file too long
   for `ftell` still gets its line ending, and the lost count is unsigned.
+  `clog_mac.c` grows by about 550 bytes of code at `-O2`, most of it the
+  formatting.
 - v1.7.2: a project that adds clog gets the library and nothing more: no
   `GAMEKIT_DIR` in its cache (it sent a project of its own to the wrong GameKit),
   and no tests or `enable_testing()` unless it sets `CLOG_BUILD_TESTS`.

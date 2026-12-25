@@ -32,7 +32,7 @@ done
 # test_clog.c fakes the library's clock and some of its stdio
 $cc $flags -Dgettimeofday=fake_gettimeofday -Dfsync=fake_fsync \
     -Dfflush=fake_fflush -Dfclose=fake_fclose -Dfwrite=fake_fwrite \
-    -Dftell=fake_ftell -Dfopen=fake_fopen -Dvsnprintf=fake_vsnprintf \
+    -Dftell=fake_ftell -Dfopen=fake_fopen -include tests/fakes.h \
     -c src/clog_posix.c -o "$out/faked.o"
 $cc $flags tests/test_clog.c "$out/faked.o" -o "$out/posix"
 

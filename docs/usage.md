@@ -227,9 +227,7 @@ game's tick in the record if you need when each thing happened. With
 ## Memory
 
 clog takes no heap of its own, but the C library may: stdio on POSIX, and Retro68's
-`vsnprintf` for a `%f`, `%e` or `%g`. On a 68000 such a number also costs over ten
-times a line of plain text ([figures](../tests/cycles.txt)), so log a whole number
-(tenths, say) instead. The only sizeable static is
+`vsnprintf` for a `%f`, `%e` or `%g`. The only sizeable static is
 the line buffer: 256 bytes on POSIX, 384 on a Classic Mac. So a line, stamp and
 prefix included, holds at most 255 characters on POSIX and 383 on a Classic Mac, plus
 its line ending; a longer one is cut without a mark. On a 68000, clog's own
@@ -240,8 +238,9 @@ conversions it does not format itself (below).
 The library itself is about 3 KB of code and static data on a 68k, built with
 `-Os`. Text, `%s`, `%d`, `%u`, `%ld` and `%lu` are formatted by clog itself; from
 the first conversion of any other kind, a width or a `%%` included, the rest of
-the line goes to `vsnprintf`, which costs a slow Mac far more
-([figures](../tests/cycles.txt)).
+the line goes to `vsnprintf`, which costs a slow Mac far more: on a 68000 a `%f`,
+`%e` or `%g` takes over ten times a line of plain text
+([figures](../tests/cycles.txt)), so log a whole number (tenths, say) instead.
 
 ## Building for Classic Mac
 

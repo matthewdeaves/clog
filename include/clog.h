@@ -1,4 +1,4 @@
-/* clog.h — C89 logging to a file (Classic Mac) or stdio; see docs/usage.md */
+/* clog.h — C89 logging, see docs/usage.md.  int results: 0 ok, -1 failed. */
 #ifndef CLOG_H
 #define CLOG_H
 
@@ -17,8 +17,8 @@ typedef enum {
 #define CLOG_FLUSH_ERRORS 2  /* Flush to disk for ERR and WARN only */
 
 /* Drops lines less severe than level.  -1: the file cannot be opened or set up
- * (check: log calls then do nothing) or app_name is NULL; an open log is shut
- * anyway.  Replaces the last log.  Mac: "<app_name> Log"; non-TEXT refused. */
+ * (check: log calls then do nothing) or app_name is NULL.  An open log is shut
+ * either way.  Classic Mac default: "<app_name> Log"; non-TEXT refused. */
 int         clog_init(const char *app_name, ClogLevel level);
 /* Call before you quit.  POSIX: stderr says if the file's end may be missing */
 void        clog_shutdown(void);

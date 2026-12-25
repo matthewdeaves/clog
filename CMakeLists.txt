@@ -66,17 +66,17 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
     # can fail
     add_library(clog_faked STATIC src/clog_posix.c)
     target_include_directories(clog_faked PUBLIC include)
-    # a fortified vsnprintf or fwrite would go round the fake
-    target_compile_options(clog_faked PRIVATE -U_FORTIFY_SOURCE)
+    target_compile_options(clog_faked PRIVATE
+                           -include ${CMAKE_CURRENT_SOURCE_DIR}/tests/fakes.h)
     if(CMAKE_C_FLAGS MATCHES "mull")
-        target_compile_options(clog_faked PRIVATE
-                               -include ${CMAKE_CURRENT_SOURCE_DIR}/tests/fakes.h)
+        # a fortified vsnprintf or fwrite would go round the new symbol
+        target_compile_options(clog_faked PRIVATE -U_FORTIFY_SOURCE)
+        target_compile_definitions(clog_faked PRIVATE FAKE_BY_SYMBOL)
     else()
         target_compile_definitions(clog_faked PRIVATE
             gettimeofday=fake_gettimeofday fsync=fake_fsync
             fflush=fake_fflush fclose=fake_fclose fwrite=fake_fwrite
-            ftell=fake_ftell fopen=fake_fopen
-            vsnprintf=fake_vsnprintf)
+            ftell=fake_ftell fopen=fake_fopen)
     endif()
     add_executable(test_clog tests/test_clog.c)
     target_link_libraries(test_clog clog_faked)
