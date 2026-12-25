@@ -6,6 +6,7 @@
 #define CLOG_EOL "\r"                   /* the Mac line ending */
 
 #include "clog_common.h"
+#include <Devices.h>                    /* PBWriteSync */
 #include <Files.h>
 #include <Timer.h>
 
@@ -117,22 +118,22 @@ static unsigned long clog_port_ms(void)
 static int clog_port_put(const char *line, int len, int how)
 {
     ParamBlockRec pb;
-    long count = len;
     int failed = 0;
 
-    /* Seek first: on PPC, MacTCP async I/O can move the mark, losing data */
-    if (SetFPos(clog_state.ref_num, fsFromLEOF, 0) != noErr)
-        return -1;
-    if (FSWrite(clog_state.ref_num, &count, line) != noErr || count != len) {
+    /* at the end, in one call: on PPC, MacTCP async I/O can move the mark */
+    pb.ioParam.ioCompletion = NULL;     /* not what the stack held */
+    pb.ioParam.ioRefNum = clog_state.ref_num;
+    pb.ioParam.ioBuffer = (Ptr)line;    /* only read */
+    pb.ioParam.ioReqCount = len;
+    pb.ioParam.ioPosMode = fsFromLEOF;
+    pb.ioParam.ioPosOffset = 0;
+    if (PBWriteSync(&pb) != noErr || pb.ioParam.ioActCount != len) {
         failed = -1;    /* mull-ignore: cxx_assign_const, only != 0 is asked */
-        if (count > 0)
+        if (pb.ioParam.ioActCount > 0)
             clog_cfg.torn = 1;
     }
-
     /* file buffer and catalogue: both, to be on disk (Inside Macintosh IV) */
     if (how == CLOG_PUT_DISK) {
-        pb.ioParam.ioCompletion = NULL;     /* not what the stack held */
-        pb.ioParam.ioRefNum = clog_state.ref_num;
         if (PBFlushFileSync(&pb) != noErr)
             failed = -1;    /* mull-ignore: cxx_assign_const, only != 0 is asked */
         if (FlushVol(NULL, clog_state.vref) != noErr)

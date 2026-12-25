@@ -184,6 +184,23 @@ static void dirty_stack(void)
         junk[i] = 0xA5;
 }
 
+/* As FSWrite after a SetFPos, in one call */
+OSErr PBWriteSync(ParamBlockRec *pb)
+{
+    long count = pb->ioParam.ioReqCount;
+    OSErr err;
+
+    g_completion = pb->ioParam.ioCompletion;
+    err = SetFPos(pb->ioParam.ioRefNum, pb->ioParam.ioPosMode,
+                  pb->ioParam.ioPosOffset);
+    if (err != noErr)
+        count = 0;
+    else
+        err = FSWrite(pb->ioParam.ioRefNum, &count, pb->ioParam.ioBuffer);
+    pb->ioParam.ioActCount = count;
+    return err;
+}
+
 static void check(int ok, const char *name)
 {
     printf("%s: %s\n", ok ? "PASS" : "FAIL", name);
