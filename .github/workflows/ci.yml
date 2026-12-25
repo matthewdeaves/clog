@@ -104,6 +104,13 @@ jobs:
             cmake --build "build-68k$type"
           done
 
+      # what a project that adds clog gets, under the toolchain
+      - name: Add clog to a 68k project
+        run: |
+          cmake -S tests/consumer -B build-68k-consumer \
+            -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/m68k-apple-macos/cmake/retro68.toolchain.cmake
+          cmake --build build-68k-consumer
+
   build-ppc:
     runs-on: ubuntu-24.04
     container:
