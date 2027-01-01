@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
-    project(clog VERSION 1.7.3 LANGUAGES C)
+    project(clog VERSION 1.7.4 LANGUAGES C)
 else()
     enable_language(C)          # the project adding clog may be C++ only
 endif()
@@ -32,6 +32,25 @@ endif()
 # Static library
 add_library(clog STATIC ${CLOG_PLATFORM_SRC})
 target_include_directories(clog PUBLIC include)
+
+# Where nobody says how to optimise, -O2.  CMake's own default is nothing at all,
+# and a program that sets its flags after it adds clog does not reach clog: that
+# way unoptimised clogs went out in finished games.
+get_directory_property(given COMPILE_OPTIONS)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT CMAKE_BUILD_TYPE
+   AND NOT CMAKE_CONFIGURATION_TYPES
+   AND NOT "${CMAKE_C_FLAGS};${given}" MATCHES "(^|[ ;])-O")
+    target_compile_options(clog PRIVATE -O2)
+endif()
+# GCC 16.1's -O2 has a pass that loses the offset of some memory-to-memory moves
+# on a 68000: they write elsewhere.  Older compilers do not know the option.
+if(CMAKE_SYSTEM_NAME STREQUAL "Retro68")
+    include(CheckCCompilerFlag)
+    check_c_compiler_flag(-fno-fold-mem-offsets CLOG_HAS_NO_FOLD_MEM_OFFSETS)
+    if(CLOG_HAS_NO_FOLD_MEM_OFFSETS)
+        target_compile_options(clog PRIVATE -fno-fold-mem-offsets)
+    endif()
+endif()
 
 # Compile levels less severe than this out of clog's users (empty keeps all
 # four).  A release build passes -DCLOG_MIN_LEVEL=2: warnings and errors only,
@@ -117,6 +136,20 @@ if(CLOG_BUILD_TESTS AND CLOG_MIN_LEVEL STREQUAL ""
              --build-options -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
                              -DCONSUMER_SETS=ON
              --test-command consumer)
+
+    # clog is optimised in a project that says nothing of it, and as the project
+    # says where it does
+    foreach(case "plain;;-O2" "own;-DCMAKE_C_FLAGS=-O1;-O1"
+                 "debug;-DCMAKE_BUILD_TYPE=Debug;none")
+        list(GET case 0 name)
+        list(GET case 1 option)
+        list(GET case 2 want)
+        add_test(NAME test_optimised_${name} COMMAND ${CMAKE_COMMAND}
+                 -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/consumer
+                 -DBIN=${CMAKE_CURRENT_BINARY_DIR}/optimised_${name}
+                 -DCC=${CMAKE_C_COMPILER} -DOPTION=${option} -DWANT=${want}
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/optimised.cmake)
+    endforeach()
 
     # The same for a C++-only project, where a C++ compiler is there
     include(CheckLanguage)

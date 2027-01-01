@@ -246,9 +246,9 @@ the line goes to `vsnprintf`, which costs a slow Mac far more: on a 68000 a `%f`
 
 You need [Retro68](https://github.com/autc04/Retro68). Run these from the clog
 folder; each leaves a `libclog.a` in its build folder. `MinSizeRel` builds for size
-(`-Os`) and `Release` for speed; with no build type the compiler does not optimise,
-and a line costs a 68000 much more. A project that adds clog with
-`add_subdirectory` gives it its own build type.
+(`-Os`) and `Release` for speed; with no build type clog takes `-O2`. A project
+that adds clog with `add_subdirectory` gives it its own build type and the flags it
+has set by then.
 
 ```bash
 TC=${RETRO68_TOOLCHAIN:-$HOME/Retro68-build/toolchain}
