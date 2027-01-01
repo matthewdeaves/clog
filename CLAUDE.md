@@ -76,6 +76,9 @@ but a program of the owner's that is not on this machine calls it.
 
 ## Recent Changes
 
+- v1.7.4: clog takes `-O2` where neither a build type nor a flag says how to
+  optimise, also in a project that adds it (`test_optimised_*`). Files for a
+  release are made on our own machines; there is no release workflow.
 - v1.7.3: `%s`, `%d`, `%u`, `%ld` and `%lu` are formatted by clog, a Mac line is
   one `PBWriteSync` at the end of the file and its time takes no 32-bit division:
   a line costs a 68000 less. From an outside review: a cut lost-line report ends

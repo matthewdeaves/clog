@@ -110,7 +110,7 @@ jobs:
           # a 68000 has little stack (docs/usage.md).  384 is the Mac line
           # buffer: a function that takes it from the stack fails.  Without
           # optimising, and as docs/usage.md builds it, for size.
-          for type in "" MinSizeRel; do
+          for type in Debug MinSizeRel; do
             cmake -S . -B "build-68k$type" -DCMAKE_BUILD_TYPE="$type" \
               -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/m68k-apple-macos/cmake/retro68.toolchain.cmake \
               -DCMAKE_C_FLAGS=-Wstack-usage=384

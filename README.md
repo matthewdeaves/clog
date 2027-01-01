@@ -62,7 +62,7 @@ With CMake:
 include(FetchContent)
 FetchContent_Declare(clog
     GIT_REPOSITORY https://github.com/matthewdeaves/clog.git
-    GIT_TAG        v1.7.3
+    GIT_TAG        v1.7.4
     GIT_SHALLOW    TRUE
 )
 FetchContent_MakeAvailable(clog)
