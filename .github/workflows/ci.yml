@@ -1,10 +1,14 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+    types: [labeled]        # with the label run-ci: once, before it is merged
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -12,6 +16,7 @@ permissions:
 
 jobs:
   build-posix:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'run-ci'
     strategy:
       matrix:
         os: [ubuntu-24.04, macos-15]
@@ -32,6 +37,7 @@ jobs:
   # GCC from before 4.6, which the pragmas in clog.h treat differently.  The
   # packages come unsigned from Debian's archive: the token only reads.
   old-gcc:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'run-ci'
     runs-on: ubuntu-24.04
     strategy:
       matrix:
@@ -57,6 +63,7 @@ jobs:
 
   # both backends, the Mac one over its fake File Manager
   sanitize:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'run-ci'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -68,6 +75,7 @@ jobs:
           ctest --test-dir build --output-on-failure
 
   static-analysis:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'run-ci'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -87,6 +95,7 @@ jobs:
 
   # Cross-compilation jobs: the code compiles for the Classic Mac targets
   build-68k:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'run-ci'
     runs-on: ubuntu-24.04
     container:
       image: ghcr.io/matthewdeaves/retro68@sha256:cb5e53206f742cc49f4c7e6d5e12ef31928c309321479e7b6c5e5e0524e6ad3b
@@ -116,6 +125,7 @@ jobs:
           cmake --build build-68k-consumer
 
   build-ppc:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'run-ci'
     runs-on: ubuntu-24.04
     container:
       image: ghcr.io/matthewdeaves/retro68@sha256:cb5e53206f742cc49f4c7e6d5e12ef31928c309321479e7b6c5e5e0524e6ad3b
