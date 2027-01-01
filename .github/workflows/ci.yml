@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  packages: read    # the compiler image is private
 
 jobs:
   build-posix:
@@ -89,6 +90,9 @@ jobs:
     runs-on: ubuntu-24.04
     container:
       image: ghcr.io/matthewdeaves/retro68@sha256:cb5e53206f742cc49f4c7e6d5e12ef31928c309321479e7b6c5e5e0524e6ad3b
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
@@ -115,6 +119,9 @@ jobs:
     runs-on: ubuntu-24.04
     container:
       image: ghcr.io/matthewdeaves/retro68@sha256:cb5e53206f742cc49f4c7e6d5e12ef31928c309321479e7b6c5e5e0524e6ad3b
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
